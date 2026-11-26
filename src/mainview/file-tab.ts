@@ -5,6 +5,7 @@
 
 import type { FileEntry, FileListing, FileResolve } from "../shared/types";
 import { formatDate, formatSize, kindLabel, sortEntries, type Sort, type SortKey } from "./file-format";
+import { isDouble, rowAction, type LastClick } from "./file-click";
 import { iconHtml } from "./file-icons";
 import { expandTilde, FAV_KEY, isFav, parseFavs, serializeFavs, toggleFav } from "./file-favs";
 
@@ -111,6 +112,7 @@ export class FileTab {
 	private hidden = false;
 	private sort: Sort = { key: "name", asc: true };
 	private qlOpen = false;
+	private lastClick: LastClick = null;
 	private editing = false;
 	private view: FileEntry[] = [];
 	private home = "";
@@ -158,10 +160,6 @@ export class FileTab {
 		this.status = el.querySelector(".ft-status")!;
 		this.menu = el.querySelector(".ft-menu")!;
 		el.addEventListener("click", (e) => this.onClick(e));
-		el.addEventListener("dblclick", (e) => {
-			const row = (e.target as HTMLElement).closest<HTMLElement>(".ft-row[data-i]");
-			if (row) void this.activate(this.view[Number(row.dataset.i)]);
-		});
 		el.addEventListener("contextmenu", (e) => this.onContext(e));
 		el.addEventListener("keydown", (e) => this.onKey(e));
 		this.input.addEventListener("keydown", (e) => {
@@ -261,7 +259,13 @@ export class FileTab {
 	private async visit(s: State, dir: string, select?: string | null) {
 		const prev = s.dir;
 		if (prev && s.sel) s.memory.set(prev, s.sel);
-		if (!(await this.load(s, dir, select))) return;
+		let ok = false;
+		try {
+			ok = await this.load(s, dir, select);
+		} catch (e) {
+			this.fail(s, `移動できない: ${dir}（${e}）`);
+		}
+		if (!ok) return;
 		if (s.hist[s.hi] !== s.dir) {
 			s.hist = s.hist.slice(0, s.hi + 1);
 			s.hist.push(s.dir);
@@ -308,8 +312,15 @@ export class FileTab {
 
 	private async activate(e: FileEntry | undefined) {
 		if (!e) return;
-		if (e.dir) await this.visit(this.st(), e.path);
-		else await this.api.openPath({ path: e.path });
+		const s = this.st();
+		if (e.dir) await this.visit(s, e.path);
+		else if (!(await this.api.openPath({ path: e.path })).ok) this.fail(s, `開けない: ${e.path}`);
+	}
+
+	/** 失敗は握りつぶさず、短く画面に出す */
+	private fail(s: State, text: string) {
+		s.error = text;
+		this.render(s);
 	}
 
 	private selIndex(): number {
@@ -469,9 +480,23 @@ export class FileTab {
 		if (t.closest(".ft-addr") && !t.closest(".ft-input")) return this.startEdit(); // パンくずの余白 = 編集
 		const row = t.closest<HTMLElement>(".ft-row[data-i]");
 		if (row) {
-			s.sel = this.view[Number(row.dataset.i)]?.name ?? null;
-			this.render();
-			this.el.focus();
+			const e = this.view[Number(row.dataset.i)];
+			if (!e) return;
+			const now = Date.now();
+			const double = isDouble(this.lastClick, e.path, now);
+			this.lastClick = { path: e.path, at: now };
+			const act = rowAction(e.dir, double);
+			if (act === "enter") void this.visit(s, e.path).then(() => this.el.focus());
+			else if (act === "open") {
+				this.lastClick = null;
+				void this.api.openPath({ path: e.path }).then((r) => {
+					if (!r.ok) this.fail(s, `開けない: ${e.path}`);
+				});
+			} else {
+				s.sel = e.name;
+				this.render();
+				this.el.focus();
+			}
 		}
 	}
 
