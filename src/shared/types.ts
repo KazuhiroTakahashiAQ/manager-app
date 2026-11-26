@@ -215,7 +215,7 @@ export type Doc = {
  */
 export type TermKind = "main" | "system" | "self" | "task";
 
-export type FileEntry = { name: string; path: string; dir: boolean; size: number; mtime: number };
+export type FileEntry = { name: string; path: string; dir: boolean; size: number; mtime: number; /** 作成日時（birthtime）。取れない・0 のときは null */ birth: number | null };
 export type FileListing = { ok: boolean; error?: string; path: string; parent: string | null; entries: FileEntry[] };
 export type FileProbe = { path: string; dir: boolean };
 export type FileResolve = { ok: boolean; error?: string; path?: string; dir?: boolean };

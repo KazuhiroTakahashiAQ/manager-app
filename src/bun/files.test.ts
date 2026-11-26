@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { claudeCwd, listDir, parseLsofCwd, QuickLook, resolveInput } from "./files";
+import { birthOf, claudeCwd, listDir, parseLsofCwd, QuickLook, resolveInput } from "./files";
 
 const dirs: string[] = [];
 const mk = () => {
@@ -114,5 +114,17 @@ describe("probeTokens", () => {
 			null,
 			{ path: join(d, "sub"), dir: true },
 		]);
+	});
+});
+
+describe("birthtime", () => {
+	test("listDir は作成日時を返し、取れない値は null", () => {
+		const d = mk();
+		const r = listDir(d, false);
+		for (const x of r.entries) expect(x.birth === null || x.birth > 0).toBe(true);
+		expect(r.entries.find((x) => x.name === "b.md")!.birth).not.toBeNull();
+		expect(birthOf(0)).toBeNull();
+		expect(birthOf(Number.NaN)).toBeNull();
+		expect(birthOf(5)).toBe(5);
 	});
 });

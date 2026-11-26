@@ -678,6 +678,7 @@ export class FileTab {
 			[
 				["name", "名前"],
 				["mtime", "更新日時"],
+				["birth", "作成日時"],
 				["kind", "種類"],
 				["size", "サイズ"],
 			] as [SortKey, string][]
@@ -697,6 +698,7 @@ export class FileTab {
 							`<div class="ft-row" role="option" data-i="${i}" aria-selected="${e.name === s.sel}">` +
 							`<span class="ft-c ft-name">${iconHtml(e.name, e.dir)}<span>${esc(e.name)}</span></span>` +
 							`<span class="ft-c ft-mtime">${formatDate(e.mtime)}</span>` +
+							`<span class="ft-c ft-mtime">${e.birth === null ? "—" : formatDate(e.birth)}</span>` +
 							`<span class="ft-c ft-kind">${esc(kindLabel(e))}</span>` +
 							`<span class="ft-c ft-size">${e.dir ? "" : formatSize(e.size)}</span></div>`,
 					)

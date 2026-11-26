@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { FileEntry } from "../shared/types";
 import { formatDate, formatSize, kindLabel, sortEntries } from "./file-format";
 
-const e = (name: string, dir: boolean, size = 0, mtime = 0): FileEntry => ({ name, path: `/x/${name}`, dir, size, mtime });
+const e = (name: string, dir: boolean, size = 0, mtime = 0, birth: number | null = null): FileEntry => ({ name, path: `/x/${name}`, dir, size, mtime, birth });
 const names = (l: FileEntry[]) => l.map((x) => x.name);
 
 test("種類の表示名", () => {
@@ -24,4 +24,10 @@ test("フォルダが常に先。列で並べ、降順でもフォルダは先",
 	expect(names(sortEntries(l, { key: "name", asc: false }))).toEqual(["d", "c", "b.md", "a.txt"]);
 	expect(names(sortEntries(l, { key: "size", asc: false }))).toEqual(["d", "c", "a.txt", "b.md"]);
 	expect(names(sortEntries(l, { key: "mtime", asc: true }))).toEqual(["d", "c", "a.txt", "b.md"]);
+});
+
+test("作成日時でソート。null は昇順・降順とも末尾、フォルダは先", () => {
+	const l = [e("n.md", false, 0, 0, null), e("a.md", false, 0, 0, 30), e("b.md", false, 0, 0, 10), e("d", true, 0, 0, null)];
+	expect(names(sortEntries(l, { key: "birth", asc: true }))).toEqual(["d", "b.md", "a.md", "n.md"]);
+	expect(names(sortEntries(l, { key: "birth", asc: false }))).toEqual(["d", "a.md", "b.md", "n.md"]);
 });

@@ -2,7 +2,7 @@
 
 import type { FileEntry } from "../shared/types";
 
-export type SortKey = "name" | "mtime" | "kind" | "size";
+export type SortKey = "name" | "mtime" | "birth" | "kind" | "size";
 export type Sort = { key: SortKey; asc: boolean };
 
 const KINDS: Record<string, string> = {
@@ -42,6 +42,14 @@ export function formatDate(ms: number): string {
 /** フォルダは常に先。その中を列で並べ、同順位は名前順 */
 export function sortEntries(list: FileEntry[], s: Sort): FileEntry[] {
 	const byName = (a: FileEntry, b: FileEntry) => a.name.localeCompare(b.name, "ja", { numeric: true });
+	// 作成日時: null は昇順・降順どちらでも末尾
+	if (s.key === "birth") {
+		return [...list].sort((a, b) => {
+			if (a.dir !== b.dir) return Number(b.dir) - Number(a.dir);
+			if (a.birth === null || b.birth === null) return a.birth === b.birth ? byName(a, b) : a.birth === null ? 1 : -1;
+			return ((a.birth - b.birth) || byName(a, b)) * (s.asc ? 1 : -1);
+		});
+	}
 	const cmp = (a: FileEntry, b: FileEntry): number => {
 		if (s.key === "mtime") return a.mtime - b.mtime;
 		if (s.key === "size") return a.size - b.size;

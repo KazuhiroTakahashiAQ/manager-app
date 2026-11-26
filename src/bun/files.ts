@@ -64,6 +64,11 @@ export function probeTokens(tokens: string[], base: string, home: string = homed
 	});
 }
 
+/** birthtime が取れない（0・NaN）ときは null */
+export function birthOf(ms: number): number | null {
+	return Number.isFinite(ms) && ms > 0 ? ms : null;
+}
+
 /** 1 階層のリスト。ディレクトリが先、名前順。隠しファイル（. 始まり）は hidden のときだけ */
 export function listDir(dir: string, hidden: boolean): FileListing {
 	const path = normalize(dir);
@@ -79,7 +84,7 @@ export function listDir(dir: string, hidden: boolean): FileListing {
 		const full = join(path, name);
 		try {
 			const st = statSync(full); // リンクは先を見る（壊れたリンクは落とす）
-			entries.push({ name, path: full, dir: st.isDirectory(), size: st.size, mtime: st.mtimeMs });
+			entries.push({ name, path: full, dir: st.isDirectory(), size: st.size, mtime: st.mtimeMs, birth: birthOf(st.birthtimeMs) });
 		} catch {
 			/* 読めないものは出さない */
 		}

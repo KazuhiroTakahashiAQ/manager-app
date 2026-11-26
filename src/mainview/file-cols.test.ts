@@ -13,5 +13,10 @@ test("保存値の復元。空・壊れた値・一部だけ壊れた値は既�
 	expect(parseCols("{")).toEqual(COL_DEFAULT);
 	expect(parseCols("null")).toEqual(COL_DEFAULT);
 	expect(parseCols('{"mtime":"x","kind":200,"size":1}')).toEqual({ ...COL_DEFAULT, kind: 200, size: COL_MIN.size });
-	expect(parseCols(serializeCols({ mtime: 150, kind: 90, size: 60, tree: 250 }))).toEqual({ mtime: 150, kind: 90, size: 60, tree: 250 });
+	expect(parseCols(serializeCols({ mtime: 150, birth: 140, kind: 90, size: 60, tree: 250 }))).toEqual({ mtime: 150, birth: 140, kind: 90, size: 60, tree: 250 });
+});
+test("旧い保存値（作成日時の列がない）は壊れた値にせず、新列に既定幅を入れる", () => {
+	expect(parseCols('{"mtime":150,"kind":90,"size":60,"tree":250}')).toEqual({ mtime: 150, birth: COL_DEFAULT.birth, kind: 90, size: 60, tree: 250 });
+	expect(clampCol("birth", 1)).toBe(COL_MIN.birth);
+	expect(clampCol("birth", 9999)).toBe(COL_MAX.birth);
 });

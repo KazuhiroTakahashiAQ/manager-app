@@ -3686,7 +3686,7 @@ body.dnd-active .dock {
 }
 .ft-head,
 .ft-row {
-	grid-template-columns: minmax(80px, 1fr) var(--ft-mtime, 130px) var(--ft-kind, 110px) var(--ft-size, 72px);
+	grid-template-columns: minmax(80px, 1fr) var(--ft-mtime, 130px) var(--ft-birth, 130px) var(--ft-kind, 110px) var(--ft-size, 72px);
 }
 .ft-hc {
 	position: relative;
