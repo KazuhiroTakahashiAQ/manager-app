@@ -21,10 +21,8 @@ import { VTABS_DEFAULT, WAIT_LABEL, clampVtabsW, parseVtabsW, tipPosition, vtabs
 import { MIN_SIZE, clampRatio, gridFlex, ratioFromPointer } from "./layout";
 import { docLabel, dynamicDocTabs } from "./doc-tabs";
 import { SHEET_LABEL, SHEET_TAB, type SheetState, sheetHtml, sheetZoomMessage, sheetZoomStep, shouldRefreshSheet } from "./sheet-tab";
-import { canSendReply, inquiryBadge } from "./inquiry-card";
-import { unansweredCount } from "../shared/inquiry";
 import { RELOAD_KEY, decodeReloadState, encodeReloadState, pickTerm } from "./reload-state";
-import type { ActivitySpan, Doc, Inquiry, Item, LinkInfo, LookaheadTask, ManagerRPC, TermInfo, VaultState, WorkerInfo } from "../shared/types";
+import type { ActivitySpan, Doc, Item, LinkInfo, LookaheadTask, ManagerRPC, TermInfo, VaultState, WorkerInfo } from "../shared/types";
 
 // ───────── RPC ─────────
 
@@ -203,10 +201,7 @@ function renderBoard() {
 	if (s.inboxCount) facts.push(`inbox ${s.inboxCount}`);
 	factsEl.textContent = facts.join("　");
 
-	const ae = document.activeElement;
-	const focusedAsk = ae instanceof HTMLTextAreaElement && boardEl.contains(ae) ? ae.dataset["askInput"] : undefined;
-	boardEl.innerHTML = [asksHtml(), decideHtml(s, open), selfHtml(s), prepHtml(s, notReady), ganttHtml(s), ideasHtml(s), agentsHtml(s), lowerHtml(s)].join("");
-	if (focusedAsk) boardEl.querySelector<HTMLTextAreaElement>(`textarea[data-ask-input="${CSS.escape(focusedAsk)}"]`)?.focus();
+	boardEl.innerHTML = [decideHtml(s, open), selfHtml(s), prepHtml(s, notReady), ganttHtml(s), ideasHtml(s), agentsHtml(s), lowerHtml(s)].join("");
 	mountGraph();
 	peopleTab.setData(s.people, s.projects, s.orgs);
 	drawProgressLine();
@@ -1467,30 +1462,6 @@ async function openDoc(path: string, keepScroll = false) {
 	renderDocTabs();
 }
 
-// ───────── ダッシュボード先頭の「聞かれていること」カード（人への問い合わせ。返信を書ける） ─────────
-
-/** 返信欄の書きかけ（再描画しても消さない） */
-const replyDrafts = new Map<string, string>();
-let replySending = false;
-/** 未回答の問い合わせ（bun 側 RPC inquiries。状態が変わるたびに読み直す） */
-let inquiries: Inquiry[] = [];
-
-function askItemHtml(q: Inquiry): string {
-	const p = esc(q.path);
-	const input = q.options.length
-		? `<div class="ask-opts">${q.options.map((o) => `<button type="button" class="ask-opt" data-ask-opt="${esc(o)}" data-ask-path="${p}">${esc(o)}</button>`).join("")}</div>`
-		: `<div class="ask-answer"><textarea class="ask-input" rows="2" data-ask-input="${p}" placeholder="返信（Cmd+Enter で送る）">${esc(replyDrafts.get(q.path) ?? "")}</textarea><button type="button" class="ask-send" data-ask-send="${p}">送る</button></div>`;
-	const pending = q.reply ? `<p class="ask-pending">返信済み・宛先のセッションが閉じていて未配達: ${esc(q.reply)}</p>` : "";
-	return `<article class="ask-q"><header><span class="ask-from">${esc(q.from)}</span><span class="ask-title">${esc(q.title)}</span><a href="#" class="ask-open" data-open="${p}">ノート</a></header>
-<div class="ask-md">${md(q.bodyMd)}</div>${pending}${input}</article>`;
-}
-
-/** 未回答が 0 件なら出さない */
-function asksHtml(): string {
-	if (!inquiries.length) return "";
-	return `<section class="decide asks" data-key="asks"><h2>聞かれていること<span class="n">${inquiries.length}</span></h2><div>${inquiries.map(askItemHtml).join("")}</div></section>`;
-}
-
 // ───────── 「シート」タブ（sheet-preview のハブを iframe で出す。起動はしない） ─────────
 
 /** ハブの状態（bun 側が ping する。views:// からは CORS で読めないので画面側では確かめない） */
@@ -1524,46 +1495,6 @@ sheetTabEl.addEventListener("click", (e) => {
 	if ((e.target as HTMLElement).closest("[data-sheet-recheck]")) void openSheet();
 });
 
-async function sendReply(path: string, text: string) {
-	if (replySending || !canSendReply(text)) return;
-	replySending = true;
-	try {
-		const r = await api.replyInquiry({ path, text });
-		if (!r.ok) toast(`返信できなかった: ${r.error ?? "不明"}`);
-		else {
-			replyDrafts.delete(path);
-			toast(r.delivered ? "届けた（問い合わせは完了にした）" : "宛先のセッションが閉じているので、対応中のまま reply に残した（次に開いたとき処理される）");
-		}
-	} catch {
-		toast("返信できなかった");
-	} finally {
-		replySending = false;
-	}
-	await refreshState();
-}
-
-boardEl.addEventListener("input", (e) => {
-	const t = e.target as HTMLElement;
-	if (t instanceof HTMLTextAreaElement && t.dataset["askInput"]) replyDrafts.set(t.dataset["askInput"], t.value);
-});
-boardEl.addEventListener("keydown", (e) => {
-	const t = e.target as HTMLElement;
-	if (t instanceof HTMLTextAreaElement && t.dataset["askInput"] && e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-		e.preventDefault();
-		void sendReply(t.dataset["askInput"], t.value);
-	}
-});
-boardEl.addEventListener("click", (e) => {
-	const el = e.target as HTMLElement;
-	const opt = el.closest<HTMLElement>("[data-ask-opt]");
-	if (opt) return void sendReply(opt.dataset["askPath"]!, opt.dataset["askOpt"]!);
-	const send = el.closest<HTMLElement>("[data-ask-send]");
-	if (send) {
-		const ta = boardEl.querySelector<HTMLTextAreaElement>(`textarea[data-ask-input="${CSS.escape(send.dataset["askSend"]!)}"]`);
-		if (ta) void sendReply(send.dataset["askSend"]!, ta.value);
-	}
-});
-
 function rememberScroll() {
 	const tab = current && docTabs.find((t) => t.path === current!.path);
 	if (tab) tab.scroll = readerScroll.scrollTop;
@@ -1592,7 +1523,7 @@ async function closeDocTab(path: string) {
 
 function renderDocTabs() {
 	boardTabsEl.innerHTML =
-		`<button class="btab" type="button" data-btab="" aria-current="${current === null}" title="未回答の問い合わせ件数がバッジ">ダッシュボード${inquiryBadgeHtml()}</button>` +
+		`<button class="btab" type="button" data-btab="" aria-current="${current === null}">ダッシュボード</button>` +
 		`<button class="btab btab-sheet" type="button" data-btab="${SHEET_TAB}" aria-current="${current?.path === SHEET_TAB}" title="スプレッドシートのプレビュー（sheet-preview のハブ）">${SHEET_LABEL}</button>` +
 		dynamicDocTabs(docTabs)
 			.map(
@@ -1602,10 +1533,6 @@ function renderDocTabs() {
 			.join("") +
 	(docTabs.some((t) => t.path === GRAPH_TAB) ? "" : `<button class="btab gopen" type="button" data-btab="${GRAPH_TAB}" title="アイデア・タスク・目標・PJ のつながりを大きく見る">アイデアのグラフ</button>`) +
 		(docTabs.some((t) => t.path === PEOPLE_TAB) ? "" : `<button class="btab gopen" type="button" data-btab="${PEOPLE_TAB}" title="関係者の人物と、プロジェクトでの指揮命令系統・関係をグラフと表で見る">${PEOPLE_LABEL}</button>`);
-}
-function inquiryBadgeHtml(): string {
-	const b = inquiryBadge(unansweredCount(state?.messages ?? []));
-	return b ? `<span class="ask-badge" aria-label="未回答の問い合わせ ${esc(b)} 件">${b}</span>` : "";
 }
 boardTabsEl.addEventListener("click", (e) => {
 	const el = e.target as HTMLElement;
@@ -2374,13 +2301,8 @@ async function refreshState() {
 	const brief = state.briefs.find((b) => b.name === state!.today);
 	briefDoc = brief ? await api.readDoc({ path: brief.path }) : null;
 	goalsDoc = await api.readDoc({ path: "goals.md" });
-	try {
-		inquiries = await api.inquiries({});
-	} catch {
-		// 読めなければ前回のまま
-	}
 	renderBoard();
-	renderDocTabs(); // 「ダッシュボード」のバッジ（未回答の問い合わせ件数）
+	renderDocTabs();
 }
 
 async function onStateChanged(paths: string[]) {

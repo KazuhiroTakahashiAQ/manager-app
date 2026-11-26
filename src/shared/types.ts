@@ -160,21 +160,6 @@ export type VaultState = {
 	scannedAt: number;
 };
 
-/** 人への問い合わせ（messages/ のうち from があるもの） */
-export type Inquiry = {
-	path: string;
-	title: string;
-	from: string;
-	status: string;
-	priority: string;
-	options: string[];
-	/** 本文（Markdown） */
-	bodyMd: string;
-	/** 保存してある返信（宛先が閉じていて届いていないとき） */
-	reply: string;
-	created: string;
-};
-
 export type Doc = {
 	/** Manager/ からの相対パス。vault 内の Manager/ 外は "../DailyNote/..." の形 */
 	path: string;
@@ -227,10 +212,6 @@ export type ManagerRPC = {
 			readDoc: { params: { path: string }; response: Doc | null };
 			/** sheet-preview ハブの今の状態（ping のみ。起動はアプリ起動時に済んでいる） */
 			sheetHub: { params: {}; response: { state: "running" | "started" | "foreign" | "down" | "no-script" | "failed" } };
-			/** ダッシュボードの「聞かれていること」カードの中身（未回答の問い合わせ。呼ぶたびに読み直す） */
-			inquiries: { params: {}; response: Inquiry[] };
-			/** 問い合わせに返信する（reply に書く。宛先のセッションが開いていれば handoff で届けて完了、閉じていれば対応中のまま） */
-			replyInquiry: { params: { path: string; text: string }; response: { ok: boolean; delivered: boolean; error?: string } };
 			terms: { params: {}; response: TermInfo[] };
 			workers: { params: {}; response: WorkerInfo[] };
 			/** ソース id（ターミナル id か "worker:<id>"）ごとのリンク */

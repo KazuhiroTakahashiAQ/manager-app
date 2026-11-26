@@ -17,7 +17,6 @@ import { MeetingOpener } from "./meeting-open";
 import { Pulse } from "./pulse";
 import { Shells } from "./shell";
 import { claudeCwd, listDir, probeTokens, QuickLook, resolveInput, reveal } from "./files";
-import { readInquiries, replyInquiry } from "./inquiries";
 import { readSettings } from "./settings";
 import { defaultHubDeps, ensureHub, hubState } from "./sheethub";
 import { projectDir, readWorkers } from "./workers";
@@ -76,8 +75,6 @@ const rpc = BrowserView.defineRPC<ManagerRPC>({
 			getState: () => vault.scan(),
 			readDoc: ({ path }) => vault.read(path) ?? readOutsideMd(path),
 			sheetHub: () => hubState(hubDeps).then((state) => ({ state })),
-			inquiries: () => readInquiries(MANAGER_DIR),
-			replyInquiry: ({ path, text }) => replyInquiry(MANAGER_DIR, path, text, (d) => hub.isOpen(d)),
 			terms: () => hub.list(),
 			workers: () => readWorkers(MANAGER_DIR, hub.sessions()),
 			links: () => lastLinksValue,
