@@ -3679,3 +3679,69 @@ body.dnd-active .dock {
 .ft-fav[data-missing="true"] {
 	opacity: 0.4;
 }
+
+/* File タブの列幅・ツリー幅（ドラッグで可変。値は CSS 変数 --ft-*。file-cols.ts） */
+.ft-tree {
+	width: var(--ft-tree, 190px);
+}
+.ft-head,
+.ft-row {
+	grid-template-columns: minmax(80px, 1fr) var(--ft-mtime, 130px) var(--ft-kind, 110px) var(--ft-size, 72px);
+}
+.ft-hc {
+	position: relative;
+	min-width: 0;
+}
+.ft-hc .ft-h {
+	width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.ft-rz {
+	position: absolute;
+	top: 0;
+	right: -3px;
+	bottom: 0;
+	z-index: 4;
+	width: 7px;
+	cursor: col-resize;
+	touch-action: none;
+}
+.ft-rz::after {
+	content: "";
+	position: absolute;
+	top: 20%;
+	bottom: 20%;
+	left: 3px;
+	width: 1px;
+	background: #3a4438;
+}
+.ft-rz:hover::after {
+	width: 2px;
+	left: 2px;
+	background: #78a0be;
+}
+.ft-tsplit {
+	position: relative;
+	flex: none;
+	width: 1px;
+	right: auto;
+	top: auto;
+	bottom: auto;
+	background: #2d352c;
+}
+.ft-tsplit::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: -3px;
+	width: 7px;
+	cursor: col-resize;
+}
+.ft-tsplit::after {
+	display: none;
+}
+.ft-tsplit:hover {
+	background: #78a0be;
+}

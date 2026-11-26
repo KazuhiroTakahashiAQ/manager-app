@@ -5,6 +5,7 @@
 
 import type { FileEntry, FileListing, FileResolve } from "../shared/types";
 import { formatDate, formatSize, kindLabel, sortEntries, type Sort, type SortKey } from "./file-format";
+import { clampCol, COLS_KEY, COL_DEFAULT, parseCols, serializeCols, type ColKey, type Cols } from "./file-cols";
 import { isDouble, rowAction, type LastClick } from "./file-click";
 import { iconHtml } from "./file-icons";
 import { expandTilde, FAV_KEY, isFav, parseFavs, serializeFavs, toggleFav } from "./file-favs";
@@ -55,6 +56,14 @@ function loadFavs(): string[] {
 		return parseFavs(null);
 	}
 }
+function loadCols(): Cols {
+	try {
+		return parseCols(localStorage.getItem(COLS_KEY));
+	} catch {
+		return parseCols(null);
+	}
+}
+
 function saveFavs(paths: string[]) {
 	try {
 		localStorage.setItem(FAV_KEY, serializeFavs(paths));
@@ -113,6 +122,7 @@ export class FileTab {
 	private sort: Sort = { key: "name", asc: true };
 	private qlOpen = false;
 	private lastClick: LastClick = null;
+	private cols: Cols = loadCols();
 	private editing = false;
 	private view: FileEntry[] = [];
 	private home = "";
@@ -148,10 +158,19 @@ export class FileTab {
 			`<button type="button" class="ft-btn" data-act="reload" title="再読み込み">${I_RELOAD}</button>` +
 			`<button type="button" class="ft-btn ft-txt" data-act="hidden" title="隠しファイルの表示" aria-pressed="false">.*</button></div>` +
 			`<div class="ft-msg" role="status"></div>` +
-			`<div class="ft-body"><div class="ft-tree" role="tree" aria-label="フォルダー"></div><div class="ft-main"><div class="ft-head" role="row"></div>` +
+			`<div class="ft-body"><div class="ft-tree" role="tree" aria-label="フォルダー"></div><div class="ft-rz ft-tsplit" data-rz="tree" title="ドラッグで幅を変更（ダブルクリックで戻す）"></div><div class="ft-main"><div class="ft-head" role="row"></div>` +
 			`<div class="ft-list" role="listbox"></div></div></div>` +
 			`<div class="ft-status"></div><div class="ft-menu" hidden></div>`;
 		this.tree = el.querySelector(".ft-tree")!;
+		this.applyCols();
+		el.addEventListener("pointerdown", (e) => this.onResizeStart(e));
+		el.addEventListener("dblclick", (e) => {
+			const k = (e.target as HTMLElement).closest<HTMLElement>("[data-rz]")?.dataset.rz as ColKey | undefined;
+			if (k) {
+				this.cols[k] = COL_DEFAULT[k];
+				this.applyCols(true);
+			}
+		});
 		this.crumbEl = el.querySelector(".ft-crumbs")!;
 		this.input = el.querySelector(".ft-input")!;
 		this.msg = el.querySelector(".ft-msg")!;
@@ -535,6 +554,41 @@ export class FileTab {
 	}
 
 	/** お気に入りの実在確認（なければ薄く出す）。壊れない */
+	private applyCols(save = false) {
+		for (const k of Object.keys(this.cols) as ColKey[]) this.el.style.setProperty(`--ft-${k}`, `${this.cols[k]}px`);
+		if (!save) return;
+		try {
+			localStorage.setItem(COLS_KEY, serializeCols(this.cols));
+		} catch {
+			/* 保存できなくても動く */
+		}
+	}
+
+	/** 境界のドラッグ。sign=-1 は「名前列の右の境界」（左へ動かすと更新日時が広がる） */
+	private onResizeStart(ev: PointerEvent) {
+		const h = (ev.target as HTMLElement).closest<HTMLElement>("[data-rz]");
+		if (!h || ev.button !== 0) return;
+		const key = h.dataset.rz as ColKey;
+		const sign = h.dataset.sign === "-1" ? -1 : 1;
+		const x0 = ev.clientX;
+		const w0 = this.cols[key];
+		ev.preventDefault();
+		h.setPointerCapture(ev.pointerId);
+		const move = (e: PointerEvent) => {
+			this.cols[key] = clampCol(key, w0 + sign * (e.clientX - x0));
+			this.applyCols();
+		};
+		const up = () => {
+			h.removeEventListener("pointermove", move);
+			h.removeEventListener("pointerup", up);
+			h.removeEventListener("pointercancel", up);
+			this.applyCols(true);
+		};
+		h.addEventListener("pointermove", move);
+		h.addEventListener("pointerup", up);
+		h.addEventListener("pointercancel", up);
+	}
+
 	private async checkFavs() {
 		await Promise.all(
 			this.favs.map(async (p) => {
@@ -628,7 +682,11 @@ export class FileTab {
 				["size", "サイズ"],
 			] as [SortKey, string][]
 		)
-			.map(([k, l]) => `<button type="button" class="ft-h ft-h-${k}" data-sort="${k}">${l}${arrow(k)}</button>`)
+			.map(([k, l]) => {
+				// 名前列の右の境界 = 更新日時の逆向き、他は自分の右の境界
+				const rz = k === "name" ? `<span class="ft-rz" data-rz="mtime" data-sign="-1"></span>` : `<span class="ft-rz" data-rz="${k}"></span>`;
+				return `<div class="ft-hc"><button type="button" class="ft-h ft-h-${k}" data-sort="${k}">${l}${arrow(k)}</button>${rz}</div>`;
+			})
 			.join("");
 		const top = this.list.scrollTop;
 		const shown = this.view.slice(0, MAX_ROWS);
