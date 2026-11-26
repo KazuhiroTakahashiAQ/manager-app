@@ -1,5 +1,5 @@
 // Manager/ の md を読むだけのモジュール。書き込みは一切しない（書くのは manager = Claude Code）。
-// state/ は機械用なので、読むのは先読み（state/plan/）と活動の記録（state/activity/）の最後の 1 行だけ。
+// state/ は機械用なので、読むのは先読み（state/plan/）と活動の記録（state/activity/）の今日の分だけ。
 
 import { readdirSync, readFileSync, statSync, watch, existsSync } from "fs";
 import { join, relative, resolve, sep, dirname } from "path";
@@ -172,7 +172,7 @@ export class Vault {
 			agents: this.list(".claude/agents").sort((a, b) => a.name.localeCompare(b.name)),
 			research: this.list("research"),
 			lookahead: this.lookahead(),
-			activity: this.lastActivity(today),
+			activities: this.todayActivities(today),
 			inboxCount,
 			retroPending: this.list("memory/retro").filter((r) => r.fm["status"] === "提案").length,
 			scannedAt: Date.now(),
@@ -189,14 +189,19 @@ export class Vault {
 		}
 	}
 
-	/** 今日の活動の記録の最後の 1 区間 */
-	lastActivity(today: string): ActivitySpan | null {
+	/** 今日の活動の記録の全区間（古い順。壊れた行は飛ばす） */
+	todayActivities(today: string): ActivitySpan[] {
 		try {
-			const lines = readFileSync(join(this.root, "state", "activity", `${today}.jsonl`), "utf-8").trim().split("\n");
-			const last = lines[lines.length - 1];
-			return last ? (JSON.parse(last) as ActivitySpan) : null;
+			const out: ActivitySpan[] = [];
+			for (const l of readFileSync(join(this.root, "state", "activity", `${today}.jsonl`), "utf-8").split("\n")) {
+				if (!l.trim()) continue;
+				try {
+					out.push(JSON.parse(l) as ActivitySpan);
+				} catch {}
+			}
+			return out;
 		} catch {
-			return null;
+			return [];
 		}
 	}
 

@@ -14,8 +14,8 @@ import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
 import { childLabel, clampNameW, NAME_W_KEY, parseNameW } from "./wbs-name";
 import { descendantCounts,hiddenFlags, parseCollapsed, serializeCollapsed, type FoldRow } from "./wbs-fold";
 import { isRunActive, noteBusy, parseBusyAt, parseRunFold, reconcileRunFold, serializeBusyAt, serializeRunFold, setRunOpen } from "./runs-fold";
-import { linePosition, lineSvg, ownLinePosition, parseLineOpts, progressRatio, rolledUpPosition, type PosNode, type Pt } from "./wbs-progress";
-import { rowKindClass, runKindClass } from "./seg";
+import { linePosition, lineSvg, ownLinePosition, progressRatio, rolledUpPosition, type PosNode, type Pt } from "./wbs-progress";
+import { runKindClass } from "./seg";
 import { assignSlots, fixedColor, slotColor } from "./tab-color";
 import { VTABS_DEFAULT, WAIT_LABEL, clampVtabsW, parseVtabsW, tipPosition, vtabsWFromPointer } from "./vtabs";
 import { MIN_SIZE, clampRatio, gridFlex, ratioFromPointer } from "./layout";
@@ -169,13 +169,6 @@ function prepDue(t: Item): string {
 	return "";
 }
 
-function dueLabel(due: string, today: string, suffix = "まで"): { text: string; hot: boolean } | null {
-	if (!due) return null;
-	if (due < today) return { text: `${md5(due)} 過ぎ`, hot: true };
-	if (due === today) return { text: `今日${suffix}`, hot: true };
-	return { text: `${md5(due)} ${suffix}`, hot: false };
-}
-
 function byDue(a: Item, b: Item) {
 	return (fm(a, "due") || "9999").localeCompare(fm(b, "due") || "9999") || prioRank(fm(a, "priority")) - prioRank(fm(b, "priority"));
 }
@@ -201,23 +194,10 @@ function renderBoard() {
 	if (s.inboxCount) facts.push(`inbox ${s.inboxCount}`);
 	factsEl.textContent = facts.join("　");
 
-	boardEl.innerHTML = [decideHtml(s, open), selfHtml(s), prepHtml(s, notReady), ganttHtml(s), ideasHtml(s), agentsHtml(s), lowerHtml(s)].join("");
+	boardEl.innerHTML = [selfHtml(s), ganttHtml(s), ideasHtml(s), agentsHtml(s), lowerHtml(s)].join("");
 	mountGraph();
 	peopleTab.setData(s.people, s.projects, s.orgs);
 	drawProgressLine();
-}
-
-function decideHtml(s: VaultState, open: Item[]): string {
-	const msgs = s.messages
-		.filter(isOpenMsg)
-		.sort((a, b) => prioRank(fm(a, "priority")) - prioRank(fm(b, "priority")) || (fm(a, "due") || "9").localeCompare(fm(b, "due") || "9"));
-	const hot = open.filter((t) => fm(t, "due") && fm(t, "due") <= s.today && fm(t, "status") !== "waiting").sort(byDue);
-	const rows = [
-		...msgs.map((m) => row(m, `${fm(m, "kind")}${fm(m, "priority") === "高" ? "・急ぎ" : ""}`, m.summary, dueLabel(fm(m, "due"), s.today))),
-		...hot.map((t) => row(t, "期限", fm(t, "next_action"), dueLabel(fm(t, "due"), s.today))),
-	];
-	if (!rows.length) return "";
-	return `<section class="decide ${foldCls("decide")}" data-key="decide"><h2 data-fold="decide">今日決めること<span class="n">${rows.length}</span></h2><div class="fold-body">${rows.join("")}</div></section>`;
 }
 
 /** ジョブの最終実行を「最終実行 / 結果」の 2 項目にまとめる */
@@ -237,44 +217,13 @@ function selfHtml(s: VaultState): string {
 	const msgs = s.messages.filter((m) => isOpenMsg(m) && fm(m, "from") === "self").length;
 	const line = (label: string, facts: string[], bad: boolean, btn = "") =>
 		`<div class="selfrow${bad ? " bad" : ""}"><span class="sf">${esc(label)}</span><span class="sf">${facts.map(esc).join("</span><span class=\"sf\">")}</span>${btn}</div>`;
-	return `<section class="selfmgr" data-key="selfmgr">
-		<h2>自己改善<span class="note">self impl mgr · 自動 eod（毎日 3:00）・週次の自己改善（土日 4:00）</span></h2>
+	return `<section class="selfmgr ${foldCls("selfmgr")}" data-key="selfmgr">
+		<h2 data-fold="selfmgr">自己改善<span class="note">self impl mgr · 自動 eod（毎日 3:00）・週次の自己改善（土日 4:00）</span></h2>
+		<div class="fold-body">
 		${line("eod", [`最終実行 ${eod.last}`, `結果 ${eod.result}`, `判断待ちの提案 ${msgs}`, `retro 提案 ${s.retroPending}`], eod.bad, '<button class="selfgo" type="button" data-term="self">自己改善タブを開く</button>')}
 		${line("週次", [`最終実行 ${wk.last}`, `結果 ${wk.result}`], wk.bad)}
+		</div>
 	</section>`;
-}
-
-/** 着手の準備：完了条件・手順・期限がそろっていないタスクを、準備の期限順に */
-function prepHtml(s: VaultState, notReady: Item[]): string {
-	const list = [...notReady].sort((a, b) => (prepDue(a) || "9999").localeCompare(prepDue(b) || "9999"));
-	const body = list.length
-		? list
-				.map((t) => {
-					const pd = prepDue(t);
-					const label = dueLabel(pd, s.today, "までに準備");
-					const lack = missing(t);
-					return row(t, readiness(t), lack.length ? `${lack.join("・")}が未定` : "manager の確認待ち", label ?? { text: "準備の期限なし", hot: false }, true, recoHtml(lookOf(t)));
-				})
-				.join("")
-		: `<p class="none">すべて着手できる状態</p>`;
-	return `<section class="prep ${foldCls("prep")}" data-key="prep">
-		<h2 data-fold="prep">着手の準備<span class="n">${list.length || ""}</span><span class="note">完了条件・手順・期限がそろってから本着手する</span></h2>
-		<div class="fold-body">${body}</div>
-	</section>`;
-}
-
-function row(it: Item, kind: string, sub: string, due: { text: string; hot: boolean } | null, prep = false, reco = ""): string {
-	return `<div class="row${reco ? " has-reco" : ""}">
-		<button class="open" type="button" data-open="${esc(it.path)}">
-			<span class="kind ${prep ? `ready-${esc(kind)}` : rowKindClass(kind, false)}">${esc(kind)}</span>
-			<span class="t">${esc(titleOf(it))}</span>
-			<span class="s">${esc(sub)}</span>
-		</button>
-		${it.fm["type"] === "task" ? taskBadges(it) : ""}
-		${due ? `<span class="due${due.hot ? " hot" : ""}">${esc(due.text)}</span>` : ""}
-		<button class="ask" type="button" data-ask="${esc(it.path)}"${prep ? ' data-prep="1"' : ""}>話す</button>
-		${it.fm["type"] === "task" && termOfTask(it.path) ? `<button class="deep" type="button" data-deep="${esc(it.path)}">sub mgr</button>` : ""}
-	</div>${reco}`;
 }
 
 // ───────── アイデア・下調べ・先読み（夜のジョブと manager が書く） ─────────
@@ -312,19 +261,6 @@ function taskBadges(t: Item): string {
 	if (r) out.push(`<button class="tb tb-research" type="button" data-open="${esc(r.path)}" title="${esc(`下調べ（${fm(r, "status") || "下調べ済"}・${fm(r, "updated")}）`)}">下調べ</button>`);
 	if (la?.heavy && isOpenTask(t)) out.push(`<span class="tb heavy" title="${esc(la.simplify ? `絞る案: ${la.simplify}` : "重い")}">重い</span>`);
 	return out.length ? `<span class="tbs">${out.join("")}</span>` : "";
-}
-
-/** 先読みの推奨（着手の準備の行の下に控えめに） */
-function recoHtml(la: LookaheadTask | undefined): string {
-	if (!la) return "";
-	const parts = [
-		la.start_reco ? `推奨開始 ${md5(la.start_reco)}` : "",
-		la.prep_due_reco ? `準備 ${md5(la.prep_due_reco)} まで` : "",
-		la.effort_h ? `約 ${la.effort_h}h` : "",
-	].filter(Boolean);
-	const simplify = la.heavy && la.simplify ? `<span class="simplify">絞る案: ${esc(la.simplify)}</span>` : "";
-	if (!parts.length && !simplify) return "";
-	return `<div class="reco" title="${esc([la.input, la.output, la.reason].filter(Boolean).join("\n"))}"><span>${esc(parts.join("・"))}</span>${simplify}</div>`;
 }
 
 /** アイデアを route（タスク / 目標 / 単独）ごとに。実行は後回しなので、新規・温め中だけ */
@@ -697,12 +633,12 @@ function ganttHtml(s: VaultState): string {
 	const kidsX = rows.map((r) => rolledUpPosition({ ...nodes.get(r.t.name)!, own: null }));
 	const body = rows.map((r, i) => ganttRow(r, plans[i]!, kidsX[i]!, s.today, from, n, stripes, kids[i]!, hidden[i]!)).join("");
 	return `<section class="gantt ${foldCls("gantt")}" data-key="gantt" style="--days:${n};--name-w:${nameW}px">
-		<h2 data-fold="gantt">WBS<span class="note">${esc(md5(from))}〜${esc(md5(days[n - 1]!))}。斜線は準備、帯は作業（着手〜期限）、◆は期限</span>${wbsAllHtml(fr, kids)}${rows.length ? lineOptsHtml() : ""}</h2>
+		<h2 data-fold="gantt">WBS<span class="note">${esc(md5(from))}〜${esc(md5(days[n - 1]!))}。斜線は準備、帯は作業（着手〜期限）、◆は期限</span></h2>
 		<div class="fold-body">${
 			rows.length
-				? `<div class="gwrap${lineOpts.color ? "" : " mono"}" data-today="${daysBetween(from, s.today)}">
+				? `<div class="gwrap" data-today="${daysBetween(from, s.today)}">
 					<div class="gh"><div class="gname">作業<span class="gresize" data-gresize title="ドラッグで作業列の幅を変える（ダブルクリックで既定）"></span></div><div class="gdays">${head}</div></div>${body}
-					<svg class="pline" aria-hidden="true"${lineOpts.line ? "" : ' style="display:none"'}></svg>
+					<svg class="pline" aria-hidden="true"></svg>
 				</div>
 				<div class="glegend"><span><i class="l-line"></i>進捗線（各タスクの現在位置を結ぶ）</span><span><i class="l-beh"></i>今日より左 = 予定より遅れ</span><span><i class="l-ahd"></i>今日より右 = 予定より先行</span><span><i class="l-roll"></i>塗りの丸 = 親（子のうち最も遅れている位置）</span><span>帯の塗り = 進捗の割合</span></div>`
 				: '<p class="none">タスクがない</p>'
@@ -748,14 +684,6 @@ boardEl.addEventListener("dblclick", (e) => {
 // 親を畳むと子孫の行を隠す（状態は localStorage の wbsCollapsed にタスクのパスで保つ。既定は開く）
 const wbsCollapsed = parseCollapsed(load("wbsCollapsed"));
 
-/** 見出しの「すべて畳む / すべて開く」。親がなければ出さない */
-function wbsAllHtml(fr: FoldRow[], kids: number[]): string {
-	const parents = fr.filter((_, i) => kids[i]! > 0);
-	if (!parents.length) return "";
-	const anyOpen = parents.some((p) => !wbsCollapsed.has(p.key));
-	return `<button class="link gall" type="button" data-wbs-all="${anyOpen ? "fold" : "open"}">${anyOpen ? "すべて畳む" : "すべて開く"}</button>`;
-}
-
 function wbsToggleHtml(path: string, title: string, kids: number): string {
 	if (!kids) return '<span class="gtw" aria-hidden="true"></span>';
 	const open = !wbsCollapsed.has(path);
@@ -777,12 +705,6 @@ function applyWbsFold() {
 		b.textContent = open ? "▾" : "▸";
 		b.setAttribute("aria-label", (b.getAttribute("aria-label") ?? "").replace(/(畳む|開く)$/, open ? "畳む" : "開く"));
 	}
-	const all = boardEl.querySelector<HTMLButtonElement>(".gantt [data-wbs-all]");
-	if (all) {
-		const anyOpen = parents.some((k) => !wbsCollapsed.has(k));
-		all.dataset.wbsAll = anyOpen ? "fold" : "open";
-		all.textContent = anyOpen ? "すべて畳む" : "すべて開く";
-	}
 	store("wbsCollapsed", serializeCollapsed(wbsCollapsed, parents));
 	drawProgressLine();
 }
@@ -790,14 +712,6 @@ function applyWbsFold() {
 // ───────── WBS の進捗線（イナズマ線） ─────────
 // ヘッダー下端の今日から出て、見えている行の目印（.gpos）を上から順に結び、下端の今日に戻る。
 // 位置は実際の DOM から取る（行の高さを計算しない）。描き直し・畳み・大きさの変化のたびに引き直す。
-
-const lineOpts = parseLineOpts(load("wbsProgressLine"));
-
-function lineOptsHtml(): string {
-	const box = (k: "line" | "color", label: string) =>
-		`<label class="gopt"><input type="checkbox" data-pline="${k}"${lineOpts[k] ? " checked" : ""}>${label}</label>`;
-	return `<span class="gopts">${box("line", "進捗線を表示")}${box("color", "遅れ・先行で色を変える")}</span>`;
-}
 
 let lineObserved: Element | null = null;
 const lineRO = new ResizeObserver(() => drawProgressLine());
@@ -813,9 +727,6 @@ function drawProgressLine() {
 	const svg = wrap.querySelector<SVGSVGElement>(":scope > .pline");
 	const headDays = wrap.querySelector<HTMLElement>(":scope > .gh .gdays");
 	if (!svg || !headDays) return;
-	wrap.classList.toggle("mono", !lineOpts.color);
-	svg.style.display = lineOpts.line ? "" : "none";
-	if (!lineOpts.line) return;
 	const gr = wrap.getBoundingClientRect();
 	if (!gr.width || !gr.height) return; // 畳んでいる・まだ出ていない（開いたら ResizeObserver で引く）
 	const hr = headDays.getBoundingClientRect();
@@ -832,26 +743,9 @@ function drawProgressLine() {
 	svg.innerHTML = lineSvg(pts, todayX);
 }
 
-boardEl.addEventListener("change", (e) => {
-	const t = e.target as HTMLElement;
-	const k = t.dataset?.pline;
-	if (!(t instanceof HTMLInputElement) || (k !== "line" && k !== "color")) return;
-	lineOpts[k] = t.checked;
-	store("wbsProgressLine", JSON.stringify(lineOpts));
-	drawProgressLine();
-});
-
 function toggleWbs(path: string) {
 	if (wbsCollapsed.has(path)) wbsCollapsed.delete(path);
 	else wbsCollapsed.add(path);
-	applyWbsFold();
-}
-
-function setAllWbs(fold: boolean) {
-	for (const b of boardEl.querySelectorAll<HTMLElement>(".gantt [data-wbs-toggle]")) {
-		if (fold) wbsCollapsed.add(b.dataset.wbsToggle!);
-		else wbsCollapsed.delete(b.dataset.wbsToggle!);
-	}
 	applyWbsFold();
 }
 
@@ -1265,11 +1159,17 @@ setInterval(() => {
 	if (activeKey(runActiveFlags(Date.now())) !== runsActiveKey) renderBoard();
 }, 30_000);
 
-/** 活動の記録の最後の 1 区間 */
-function activityLine(a: ActivitySpan | null): string {
-	if (!a) return "";
-	const what = [a.task, a.app, a.summary].filter(Boolean).join(" · ");
-	return `<p class="act"><span class="role">活動</span><span class="tm">${esc(a.from)}–${esc(a.to)}</span><span class="lb lb-${esc(a.label)}">${esc(ACT_LABEL[a.label] ?? a.label)}</span><span class="sm" title="${esc(what)}">${esc(what)}</span></p>`;
+/** 活動の記録：今日の全区間（新しいものが上。多いときは枠の中でスクロール） */
+function activityLine(list: ActivitySpan[]): string {
+	if (!list.length) return "";
+	const rows = [...list]
+		.reverse()
+		.map((a) => {
+			const what = [a.task, a.app, a.summary].filter(Boolean).join(" · ");
+			return `<p class="act"><span class="tm">${esc(a.from)}–${esc(a.to)}</span><span class="lb lb-${esc(a.label)}">${esc(ACT_LABEL[a.label] ?? a.label)}</span><span class="sm" title="${esc(what)}">${esc(what)}</span></p>`;
+		})
+		.join("");
+	return `<div class="acts"><h3>活動<span class="n">${list.length}</span></h3><div class="acts-list">${rows}</div></div>`;
 }
 
 function runsHtml(s: VaultState): string {
@@ -1307,7 +1207,7 @@ function runsHtml(s: VaultState): string {
 		})
 		.filter(Boolean)
 		.join("");
-	return `<div class="${foldCls("runs")}" data-key="runs"><h2 data-fold="runs">実行状況</h2><div class="fold-body">${activityLine(s.activity)}${items ? `<ul class="runs">${items}</ul>` : '<p class="none">動いている sub mgr・worker はない</p>'}</div></div>`;
+	return `<section class="lowcard ${foldCls("runs")}" data-key="runs"><h2 data-fold="runs">実行状況</h2><div class="fold-body">${activityLine(s.activities)}${items ? `<ul class="runs">${items}</ul>` : '<p class="none">動いている sub mgr・worker はない</p>'}</div></section>`;
 }
 
 /** 実行状況のリンク：md はアプリ内のタブ、ほかのファイルは既定のアプリ、URL はブラウザ */
@@ -1327,8 +1227,7 @@ function lowerHtml(s: VaultState): string {
 	const slack = s.docs.find((x) => x.path === "slack/index.md");
 	const link = (path: string, label: string, sub: string) =>
 		`<li><button class="link" type="button" data-open="${esc(path)}">${esc(label)}</button><span>${esc(sub)}</span></li>`;
-	return `<section class="lower">
-		<div class="brief ${foldCls("brief")}" data-key="brief">
+	return `<section class="lowcard brief ${foldCls("brief")}" data-key="brief">
 			<h2 data-fold="brief">今日のブリーフ${brief ? `<button class="link" type="button" data-open="${esc(brief.path)}">全文</button>` : ""}</h2>
 			<div class="fold-body">${
 				`<div class="brief-body">${timelineHtml(s)}${
@@ -1337,10 +1236,9 @@ function lowerHtml(s: VaultState): string {
 						: `<p class="none">ブリーフはまだない。<button class="link" type="button" data-run="/gm">朝ブリーフを作る</button></p>`
 				}</div>`
 			}</div>
-		</div>
-		<div class="running">
-			${runsHtml(s)}
-			<div class="${foldCls("running")}" data-key="running">
+		</section>
+		${runsHtml(s)}
+		<section class="lowcard ${foldCls("running")}" data-key="running">
 			<h2 data-fold="running">動いているもの</h2>
 			<div class="fold-body">
 			<ul class="facts-list">
@@ -1359,9 +1257,7 @@ function lowerHtml(s: VaultState): string {
 					: ""
 			}
 			</div>
-			</div>
-		</div>
-	</section>`;
+		</section>`;
 }
 
 function briefExcerpt(body: string): string {
@@ -1372,7 +1268,21 @@ function briefExcerpt(body: string): string {
 
 // ───────── 折りたたみ（見出しを押す。状態は次回も保つ） ─────────
 
-const folded = new Set<string>(JSON.parse(load("folded") ?? "[]") as string[]);
+const folded = new Set<string>(parseFolded(load("folded")));
+// 既定で畳むカード（初回だけ畳んだ状態にする。人が開いたあとは保たれた状態に従う）
+if (load("foldedInit") !== "1") {
+	folded.add("selfmgr");
+	store("folded", JSON.stringify([...folded]));
+	store("foldedInit", "1");
+}
+function parseFolded(raw: string | null): string[] {
+	try {
+		const v = JSON.parse(raw ?? "[]") as unknown;
+		return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+	} catch {
+		return [];
+	}
+}
 function foldCls(key: string) {
 	return `fold${folded.has(key) ? " folded" : ""}`;
 }
@@ -1392,10 +1302,8 @@ boardEl.addEventListener("click", (e) => {
 	if (wt) return toggleWbs(wt.dataset.wbsToggle!);
 	const rt = t.closest<HTMLElement>("[data-rfold]");
 	if (rt) return toggleRun(rt.dataset.rfold!);
-	const wa = t.closest<HTMLElement>("[data-wbs-all]");
-	if (wa) return setAllWbs(wa.dataset.wbsAll === "fold");
 	const ask = t.closest<HTMLElement>("[data-ask]");
-	if (ask) return talkAbout(ask.dataset.ask!, ask.dataset.prep === "1");
+	if (ask) return talkAbout(ask.dataset.ask!);
 	const deep = t.closest<HTMLElement>("[data-deep]");
 	if (deep) return openTaskTerm(deep.dataset.deep!);
 	const lk = t.closest<HTMLElement>("[data-lk]");
@@ -1585,7 +1493,7 @@ function pasteQuote(path: string, heading: string, text: string) {
 	paste(`[参照] ${where}\n${quoted}\n`);
 }
 
-function talkAbout(path: string, prep: boolean) {
+function talkAbout(path: string) {
 	const it = state && [...state.tasks, ...state.messages, ...state.briefs, ...state.jobs, ...state.docs, ...state.ideas, ...state.research].find((i) => i.path === path);
 	if (!it) return;
 	const text = it.fm["next_action"] ? `next_action: ${it.fm["next_action"]}` : it.summary;
@@ -1594,7 +1502,6 @@ function talkAbout(path: string, prep: boolean) {
 	const go = term && term.id !== currentId ? showTerm(term.id) : Promise.resolve();
 	void go.then(() => {
 		pasteQuote(path, "", text);
-		if (prep) paste(`このタスクを着手できる状態にしたい。足りないもの（${missing(it).join("・") || "確認"}）を一緒に決めて`);
 	});
 }
 

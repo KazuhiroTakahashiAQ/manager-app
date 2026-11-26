@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { linePosition, lineSvg, ownLinePosition, parseLineOpts, progressRatio, rolledUpPosition, type PosNode } from "./wbs-progress";
+import { linePosition, lineSvg, ownLinePosition, progressRatio, rolledUpPosition, type PosNode } from "./wbs-progress";
 
 const leaf = (own: number | null, closed = false): PosNode => ({ own, closed, children: [] });
 const parent = (own: number | null, ...children: PosNode[]): PosNode => ({ own, closed: false, children });
@@ -123,17 +123,5 @@ describe("lineSvg", () => {
 	});
 	test("目印がなければ今日の縦線 1 本", () => {
 		expect(lineSvg([{ x: 5, y: 0 }, { x: 5, y: 9 }], 5)).toBe('<polyline class="seg " points="5,0 5,9"/>');
-	});
-});
-
-describe("parseLineOpts", () => {
-	test("既定は両方オン。壊れた値でも既定", () => {
-		expect(parseLineOpts(null)).toEqual({ line: true, color: true });
-		expect(parseLineOpts("{")).toEqual({ line: true, color: true });
-		expect(parseLineOpts("null")).toEqual({ line: true, color: true });
-	});
-	test("保存した値を読む", () => {
-		expect(parseLineOpts('{"line":false,"color":true}')).toEqual({ line: false, color: true });
-		expect(parseLineOpts('{"color":false}')).toEqual({ line: true, color: false });
 	});
 });

@@ -94,17 +94,3 @@ export function lineSvg(pts: Pt[], todayX: number): string {
 	for (const p of pts.slice(1, -1)) out += `<circle class="${sideOf(p.x, todayX)}${p.rollup ? " rollup" : ""}" cx="${r(p.x)}" cy="${r(p.y)}" r="3.5"/>`;
 	return out;
 }
-
-/** 表示の切り替え（localStorage の wbsProgressLine）。既定は線も色分けもオン。読めない・壊れていても既定で動く */
-type LineOpts = { line: boolean; color: boolean };
-export function parseLineOpts(raw: string | null): LineOpts {
-	const def: LineOpts = { line: true, color: true };
-	if (!raw) return def;
-	try {
-		const v = JSON.parse(raw) as Partial<LineOpts> | null;
-		if (!v || typeof v !== "object") return def;
-		return { line: v.line !== false, color: v.color !== false };
-	} catch {
-		return def;
-	}
-}

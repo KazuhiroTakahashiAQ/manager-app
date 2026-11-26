@@ -226,48 +226,6 @@ button.deep:hover {
 }
 
 /* 今日決めること：台帳の行 */
-.decide {
-	border-top: 2px solid var(--ink);
-}
-.decide h2 {
-	margin-top: 8px;
-}
-.decide .row {
-	display: flex;
-	align-items: center;
-	gap: 12px;
-	border-bottom: 1px solid var(--rule);
-	padding: 8px 0;
-}
-.decide .open {
-	flex: 1;
-	min-width: 0;
-	display: grid;
-	grid-template-columns: 64px minmax(0, max-content) minmax(0, 1fr);
-	align-items: baseline;
-	gap: 12px;
-	text-align: left;
-	background: none;
-	border: 0;
-	padding: 0;
-}
-.decide .kind {
-	font-size: var(--step--1);
-	color: var(--graphite);
-}
-.decide .t {
-	font-weight: 500;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.decide .s {
-	font-size: var(--step--1);
-	color: var(--graphite);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
 
 /* タスク：列ごとのカード */
 .cols {
@@ -363,17 +321,12 @@ button.deep:hover {
 	border-color: var(--shu);
 }
 
-/* ブリーフと動いているもの */
-.lower {
-	display: grid;
-	grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-	gap: 32px;
-}
-.lower h2 {
+/* ブリーフ・実行状況・動いているもの（盤面に縦に並ぶカード） */
+.lowcard h2 {
 	border-bottom: 1px solid var(--rule);
 	padding-bottom: 4px;
 }
-.lower h2 .link {
+.lowcard h2 .link {
 	margin-left: auto;
 	font-size: var(--step--1);
 	font-weight: 400;
@@ -512,53 +465,6 @@ button.deep:hover {
 }
 
 /* 行（今日決めること・着手の準備で共通） */
-.prep .row,
-.decide .row {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	border-bottom: 1px solid var(--rule);
-	padding: 8px 0;
-}
-.prep .open,
-.decide .open {
-	flex: 1;
-	min-width: 0;
-	display: grid;
-	grid-template-columns: 72px minmax(0, max-content) minmax(0, 1fr);
-	align-items: baseline;
-	gap: 12px;
-	text-align: left;
-	background: none;
-	border: 0;
-	padding: 0;
-}
-.prep .kind,
-.decide .kind {
-	font-size: var(--step--1);
-	color: var(--graphite);
-}
-.prep .t,
-.decide .t {
-	font-weight: 500;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.prep .s,
-.decide .s {
-	font-size: var(--step--1);
-	color: var(--graphite);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.prep {
-	border-top: 1px solid var(--ink);
-}
-.prep h2 {
-	margin-top: 8px;
-}
 
 /* 準備の段階：未定義 → 定義中 → 着手可。色ではなく線の詰まり方で示す */
 .ready,
@@ -993,11 +899,6 @@ button.gtw:hover {
 	color: var(--graphite);
 	font-variant-numeric: tabular-nums;
 }
-.gantt h2 .gall {
-	margin-left: 8px;
-	font-size: var(--step--1);
-	font-weight: 400;
-}
 .grow .code {
 	flex: none;
 	width: 28px;
@@ -1180,12 +1081,6 @@ button.gtw:hover {
 .pline circle.ahead {
 	stroke: var(--ok);
 }
-.mono .pline .seg.behind,
-.mono .pline .seg.ahead,
-.mono .pline circle.behind,
-.mono .pline circle.ahead {
-	stroke: var(--ink);
-}
 /* 子の最遅に合わせた親の頂点は塗りつぶす（線の色と同じ） */
 .pline circle.rollup {
 	fill: var(--ink);
@@ -1195,24 +1090,6 @@ button.gtw:hover {
 }
 .pline circle.rollup.ahead {
 	fill: var(--ok);
-}
-.mono .pline circle.rollup {
-	fill: var(--ink);
-}
-.gantt h2 .gopts {
-	margin-left: auto;
-	display: inline-flex;
-	gap: 12px;
-	font-size: var(--step--1);
-	font-weight: 400;
-	color: var(--graphite);
-}
-.gantt h2 .gopt {
-	cursor: pointer;
-}
-.gantt h2 .gopt input {
-	margin: 0 4px 0 0;
-	vertical-align: -2px;
 }
 .glegend {
 	display: flex;
@@ -1246,10 +1123,9 @@ button.gtw:hover {
 
 /* ───── 今日のタイムライン ───── */
 .brief-body {
-	display: grid;
-	grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
-	gap: 24px;
-	align-items: start;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
 }
 .timeline .allday {
 	display: flex;
@@ -1501,13 +1377,6 @@ button.gtw:hover {
 	background: color-mix(in srgb, var(--focus) 12%, transparent);
 	box-shadow: inset 3px 0 0 var(--focus);
 	opacity: 1;
-}
-
-@media (max-width: 1100px) {
-	.lower,
-	.brief-body {
-		grid-template-columns: 1fr;
-	}
 }
 
 
@@ -1860,31 +1729,6 @@ button.tb:hover {
 }
 
 /* 先読みの推奨（着手の準備の行の下） */
-.prep .row.has-reco {
-	border-bottom: 0;
-	padding-bottom: 2px;
-}
-.prep .reco {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 2px 12px;
-	padding: 0 0 8px 84px;
-	border-bottom: 1px solid var(--rule);
-	font-size: 11.5px;
-	color: var(--graphite);
-}
-.prep .reco .simplify {
-	color: var(--ink);
-	opacity: 0.8;
-}
-.prep .reco .simplify::before {
-	content: "";
-	display: inline-block;
-	width: 8px;
-	border-top: 1px dashed var(--graphite);
-	margin-right: 6px;
-	vertical-align: 3px;
-}
 
 /* ガントの推奨開始日：行の上辺の小さな三角 */
 .greco {
@@ -1904,13 +1748,30 @@ button.tb:hover {
 }
 
 /* ───── 活動の記録（実行状況の最初の 1 行） ───── */
+.acts {
+	margin: 0 0 12px;
+}
+.acts h3 {
+	margin: 0 0 4px;
+	font-size: var(--step--1);
+	font-weight: 600;
+	color: var(--graphite);
+}
+.acts h3 .n {
+	margin-left: 6px;
+	font-weight: 400;
+}
+.acts-list {
+	max-height: 14em;
+	overflow-y: auto;
+	border-bottom: 1px solid var(--rule);
+}
 .act {
 	display: flex;
 	align-items: baseline;
 	gap: 8px;
-	margin: 0 0 6px;
-	padding: 4px 0 6px;
-	border-bottom: 1px solid var(--rule);
+	margin: 0;
+	padding: 3px 0;
 	font-size: var(--step--1);
 	color: var(--graphite);
 	min-width: 0;
@@ -2308,8 +2169,7 @@ body {
 .board-scroll {
 	padding: 4px 4px 24px;
 }
-.board-scroll > section:not(.lower),
-.lower > div {
+.board-scroll > section {
 	background: var(--glass);
 	-webkit-backdrop-filter: var(--glass-blur);
 	backdrop-filter: var(--glass-blur);
@@ -2322,15 +2182,6 @@ body {
 	margin-top: 12px;
 }
 .board-scroll > section:first-child {
-	margin-top: 0;
-}
-.lower {
-	gap: 12px;
-}
-.decide {
-	border-top: 0;
-}
-.decide h2 {
 	margin-top: 0;
 }
 
@@ -2513,8 +2364,7 @@ body.dnd-active .dock {
    小分類 = 色つきの枠のバッジ・行頭の細い線。枠の形（実線・二重線・破線）と文字でも区別する。
    朱 --shu（期限切れ・承認待ち）・緑 --ok（WBS の進捗線の先行）・予定の種類 --ev-*・pline の色は使わない。 */
 :root {
-	--seg-decide: #b8721d; /* 今日決めること ▲ 橙 */
-	--seg-prep: #7a5bb0; /* 着手の準備 ◆ 紫 */
+	--seg-self: #6a8f6a; /* 自己改善 ◇ 緑 */
 	--seg-wbs: #1f8a8a; /* WBS ■ 青緑 */
 	--seg-ideas: #b04a82; /* アイデア ● 桃 */
 	--seg-agents: #66788a; /* エージェント ▼ 灰青 */
@@ -2532,8 +2382,7 @@ body.dnd-active .dock {
 }
 /* ダーク固定（上のライト値を明るい値で上書き） */
 :root {
-	--seg-decide: #e0a04f;
-	--seg-prep: #b49be0;
+	--seg-self: #8fc08f;
 	--seg-wbs: #62c4c4;
 	--seg-ideas: #e08fbb;
 	--seg-agents: #a3b1bf;
@@ -2548,30 +2397,19 @@ body.dnd-active .dock {
 }
 
 /* 大分類: カード（--seg を各セグメントで差し替える） */
-.decide { --seg: var(--seg-decide); --mark: "▲"; }
-.prep { --seg: var(--seg-prep); --mark: "◆"; }
+.selfmgr { --seg: var(--seg-self); --mark: "◇"; }
 .gantt { --seg: var(--seg-wbs); --mark: "■"; }
 .ideas { --seg: var(--seg-ideas); --mark: "●"; }
 .agents { --seg: var(--seg-agents); --mark: "▼"; }
-.lower > .brief { --seg: var(--seg-brief); --mark: "◉"; }
+.brief { --seg: var(--seg-brief); --mark: "◉"; }
 [data-key="runs"] { --seg: var(--seg-runs); --mark: "⬟"; }
 [data-key="running"] { --seg: var(--seg-running); --mark: "◐"; }
-.board-scroll > section.decide,
-.board-scroll > section.prep,
+.board-scroll > section.selfmgr,
 .board-scroll > section.gantt,
 .board-scroll > section.ideas,
 .board-scroll > section.agents,
-.lower > .brief {
+.board-scroll > section.lowcard {
 	border-left: 4px solid var(--seg);
-}
-/* 下段の右（実行状況・動いているもの）は 1 枚のカードに 2 つ入るので、それぞれに線を引く */
-[data-key="runs"],
-[data-key="running"] {
-	border-left: 4px solid var(--seg);
-	padding-left: 12px;
-}
-[data-key="runs"] + [data-key="running"] {
-	margin-top: 12px;
 }
 .board-scroll h2[data-fold]::before {
 	content: var(--mark);
@@ -2583,31 +2421,7 @@ body.dnd-active .dock {
 }
 
 /* 小分類: 今日決めること（種類ごとに枠の形を変える） */
-.decide .kind.k-msg {
-	border: 1px solid var(--seg-decide);
-	border-radius: 999px; /* 丸 = メッセージ */
-	padding: 0 8px;
-}
-.decide .kind.k-due {
-	border: 1px solid var(--seg-decide);
-	border-radius: 2px; /* 角 = 期限 */
-	background: color-mix(in srgb, var(--seg-decide) 22%, transparent);
-	padding: 0 8px;
-}
-.decide .kind.k-urgent {
-	border: 3px double var(--seg-decide); /* 二重線 = 急ぎ */
-	border-radius: 999px;
-	font-weight: 700;
-	padding: 0 8px;
-}
 /* 小分類: 着手の準備（段階の印は形のまま、枠を紫に） */
-.prep .kind.ready-未定義::before,
-.prep .kind.ready-定義中::before {
-	border-color: var(--seg-prep);
-}
-.prep .kind[class*="ready-"] {
-	border-bottom: 2px solid color-mix(in srgb, var(--seg-prep) 60%, transparent);
-}
 
 /* 小分類: WBS（親 = 太く濃い / 子 = 中 / 孫以下 = 細く薄い。レイアウトは動かさない内側の線） */
 .grow[data-depth="0"] .gname {
@@ -2650,9 +2464,6 @@ body.dnd-active .dock {
 }
 
 /* self impl mgr のカード（自動 eod・週次の自己改善の結果と、自己改善タブへの入口） */
-.selfmgr {
-	margin: 0 0 var(--space-3, 16px);
-}
 .selfrow {
 	display: flex;
 	flex-wrap: wrap;

@@ -152,8 +152,8 @@ export type VaultState = {
 	/** research/ の下調べ（タスク 1 件に 1 ノート） */
 	research: Item[];
 	lookahead: Lookahead | null;
-	/** 活動の記録の最後の 1 区間（今日の分） */
-	activity: ActivitySpan | null;
+	/** 活動の記録の今日の分の全区間（古い順） */
+	activities: ActivitySpan[];
 	inboxCount: number;
 	/** status=提案 の retro の件数（self impl mgr のカードに出す） */
 	retroPending: number;
