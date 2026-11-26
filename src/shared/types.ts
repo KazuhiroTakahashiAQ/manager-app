@@ -160,28 +160,6 @@ export type VaultState = {
 	scannedAt: number;
 };
 
-/** 「今」タブの、いま集中するタスク 1 件 */
-export type NowFocus = {
-	/** Manager/ からの相対パス（tasks/<名>.md） */
-	taskPath: string;
-	title: string;
-	status: string;
-	nextAction: string;
-	due: string;
-	waitingFor: string;
-	/** 「## 完了条件」「## 手順」の本文（Markdown） */
-	goalMd: string;
-	stepsMd: string;
-	/** research/<名>.md があればそのパス */
-	research: string | null;
-	/** state/ui/now.json の reason（仮のときは空） */
-	reason: string;
-	/** now.json がない・読めない・タスクがない。doing の中で期限が最も近いものを仮に出している */
-	provisional: boolean;
-	/** 仮にした理由（now.json のタスクが見つからない、など） */
-	note: string;
-};
-
 /** 人への問い合わせ（messages/ のうち from があるもの） */
 export type Inquiry = {
 	path: string;
@@ -196,8 +174,6 @@ export type Inquiry = {
 	reply: string;
 	created: string;
 };
-
-export type NowView = { focus: NowFocus | null; inquiries: Inquiry[] };
 
 export type Doc = {
 	/** Manager/ からの相対パス。vault 内の Manager/ 外は "../DailyNote/..." の形 */
@@ -251,8 +227,8 @@ export type ManagerRPC = {
 			readDoc: { params: { path: string }; response: Doc | null };
 			/** sheet-preview ハブの今の状態（ping のみ。起動はアプリ起動時に済んでいる） */
 			sheetHub: { params: {}; response: { state: "running" | "started" | "foreign" | "down" | "no-script" | "failed" } };
-			/** 「今」タブの中身（呼ぶたびに読み直す。読み取りのみ） */
-			now: { params: {}; response: NowView };
+			/** ダッシュボードの「聞かれていること」カードの中身（未回答の問い合わせ。呼ぶたびに読み直す） */
+			inquiries: { params: {}; response: Inquiry[] };
 			/** 問い合わせに返信する（reply に書く。宛先のセッションが開いていれば handoff で届けて完了、閉じていれば対応中のまま） */
 			replyInquiry: { params: { path: string; text: string }; response: { ok: boolean; delivered: boolean; error?: string } };
 			terms: { params: {}; response: TermInfo[] };

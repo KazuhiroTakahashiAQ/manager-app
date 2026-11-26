@@ -2508,8 +2508,8 @@ body.dnd-active .dock {
 	box-shadow: var(--glass-shadow), inset 0 0 0 2px color-mix(in srgb, var(--focus) 75%, transparent);
 }
 
-/* ───────── 「今」タブ（集中用。.now / .btab-now / .now-* だけ） ───────── */
-.btab-now .now-badge {
+/* ───────── 「聞かれていること」カード（ダッシュボード先頭。.asks / .ask-*） ───────── */
+.ask-badge {
 	margin-left: 6px;
 	min-width: 16px;
 	padding: 0 5px;
@@ -2521,90 +2521,38 @@ body.dnd-active .dock {
 	text-align: center;
 	font-weight: 600;
 }
-.now {
-	display: grid;
-	gap: 28px;
-	max-width: 40em;
-}
-.now .now-title {
-	margin: 0 0 10px;
-	font-size: var(--step-3);
-	line-height: 1.35;
-}
-.now .now-flag {
-	margin: 0 0 8px;
-	padding: 4px 8px;
-	border-left: 3px solid var(--fusen);
-	background: var(--paper-2);
-	color: var(--graphite);
-	font-size: var(--step--1);
-}
-.now .now-props {
-	display: grid;
-	grid-template-columns: max-content 1fr;
-	gap: 4px 14px;
-	margin: 0 0 12px;
-}
-.now .now-props dt {
-	color: var(--graphite);
-	font-size: var(--step--1);
-}
-.now .now-props dd {
-	margin: 0;
-}
-.now .now-props dd.hot {
-	color: var(--shu);
-	font-weight: 600;
-}
-.now .now-reason {
-	margin: 0 0 12px;
-	color: var(--graphite);
-}
-.now .now-focus h3,
-.now .now-inquiries h3 {
-	margin: 18px 0 6px;
-	font-size: var(--step-1);
-}
-.now .now-empty {
-	color: var(--graphite);
-}
-.now .now-related {
-	margin-top: 18px;
-	color: var(--graphite);
-	font-size: var(--step--1);
-}
-.now .now-q {
-	margin: 0 0 14px;
+.asks .ask-q {
+	margin: 8px 0 10px;
 	padding: 10px 12px;
 	border: 1px solid var(--rule);
 	border-left: 3px solid var(--shu);
 	background: var(--paper-2);
 }
-.now .now-q header {
+.asks .ask-q header {
 	display: flex;
 	gap: 10px;
 	align-items: baseline;
 }
-.now .now-from {
+.asks .ask-from {
 	color: var(--graphite);
 	font-size: var(--step--1);
 }
-.now .now-qtitle {
+.asks .ask-title {
 	flex: 1;
 	font-weight: 600;
 }
-.now .now-qopen {
+.asks .ask-open {
 	font-size: var(--step--1);
 }
-.now .now-opts,
-.now .now-answer {
+.asks .ask-opts,
+.asks .ask-answer {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
 	align-items: flex-end;
 	margin-top: 8px;
 }
-.now .now-input {
+.asks .ask-input {
 	flex: 1;
 	min-width: 12em;
 	font: inherit;
@@ -2614,8 +2562,8 @@ body.dnd-active .dock {
 	color: var(--ink);
 	resize: vertical;
 }
-.now .now-opt,
-.now .now-send {
+.asks .ask-opt,
+.asks .ask-send {
 	padding: 4px 12px;
 	border: 1px solid var(--ink);
 	border-radius: 4px;
@@ -2623,12 +2571,12 @@ body.dnd-active .dock {
 	color: var(--ink);
 	font-size: var(--step--1);
 }
-.now .now-opt:hover,
-.now .now-send:hover {
+.asks .ask-opt:hover,
+.asks .ask-send:hover {
 	background: var(--ink);
 	color: var(--paper);
 }
-.now .now-pending {
+.asks .ask-pending {
 	margin: 8px 0 0;
 	color: var(--graphite);
 	font-size: var(--step--1);

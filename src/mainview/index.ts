@@ -21,10 +21,10 @@ import { VTABS_DEFAULT, WAIT_LABEL, clampVtabsW, parseVtabsW, tipPosition, vtabs
 import { MIN_SIZE, clampRatio, gridFlex, ratioFromPointer } from "./layout";
 import { docLabel, dynamicDocTabs } from "./doc-tabs";
 import { SHEET_LABEL, SHEET_TAB, type SheetState, sheetHtml, sheetZoomMessage, sheetZoomStep, shouldRefreshSheet } from "./sheet-tab";
-import { NOW_LABEL, NOW_TAB, canSendReply, nowBadge, shouldRefreshNow } from "./now-tab";
-import { unansweredCount } from "../shared/now";
+import { canSendReply, inquiryBadge } from "./inquiry-card";
+import { unansweredCount } from "../shared/inquiry";
 import { RELOAD_KEY, decodeReloadState, encodeReloadState, pickTerm } from "./reload-state";
-import type { ActivitySpan, Doc, Inquiry, Item, LinkInfo, LookaheadTask, ManagerRPC, NowView, TermInfo, VaultState, WorkerInfo } from "../shared/types";
+import type { ActivitySpan, Doc, Inquiry, Item, LinkInfo, LookaheadTask, ManagerRPC, TermInfo, VaultState, WorkerInfo } from "../shared/types";
 
 // ───────── RPC ─────────
 
@@ -203,7 +203,10 @@ function renderBoard() {
 	if (s.inboxCount) facts.push(`inbox ${s.inboxCount}`);
 	factsEl.textContent = facts.join("　");
 
-	boardEl.innerHTML = [decideHtml(s, open), selfHtml(s), prepHtml(s, notReady), ganttHtml(s), ideasHtml(s), agentsHtml(s), lowerHtml(s)].join("");
+	const ae = document.activeElement;
+	const focusedAsk = ae instanceof HTMLTextAreaElement && boardEl.contains(ae) ? ae.dataset["askInput"] : undefined;
+	boardEl.innerHTML = [asksHtml(), decideHtml(s, open), selfHtml(s), prepHtml(s, notReady), ganttHtml(s), ideasHtml(s), agentsHtml(s), lowerHtml(s)].join("");
+	if (focusedAsk) boardEl.querySelector<HTMLTextAreaElement>(`textarea[data-ask-input="${CSS.escape(focusedAsk)}"]`)?.focus();
 	mountGraph();
 	peopleTab.setData(s.people, s.projects, s.orgs);
 	drawProgressLine();
@@ -1432,7 +1435,6 @@ const isVaultPath = (p: string) => !p.startsWith("/");
 async function openDoc(path: string, keepScroll = false) {
 	if (path === GRAPH_TAB) return openGraphTab();
 	if (path === PEOPLE_TAB) return openPeopleTab();
-	if (path === NOW_TAB) return openNow(keepScroll);
 	if (path === SHEET_TAB) return openSheet();
 	const doc = await api.readDoc({ path });
 	if (!doc) return toast(`開けなかった: ${path}`);
@@ -1465,76 +1467,28 @@ async function openDoc(path: string, keepScroll = false) {
 	renderDocTabs();
 }
 
-// ───────── 「今」タブ（集中用。フォーカスのタスクと、人への問い合わせだけ） ─────────
+// ───────── ダッシュボード先頭の「聞かれていること」カード（人への問い合わせ。返信を書ける） ─────────
 
 /** 返信欄の書きかけ（再描画しても消さない） */
 const replyDrafts = new Map<string, string>();
-let nowSending = false;
+let replySending = false;
+/** 未回答の問い合わせ（bun 側 RPC inquiries。状態が変わるたびに読み直す） */
+let inquiries: Inquiry[] = [];
 
-function nowFocusHtml(f: NonNullable<NowView["focus"]>): string {
-	const today = state?.today ?? "";
-	const hot = f.due && f.due <= today && !["done", "dropped"].includes(f.status);
-	const row = (k: string, v: string, cls = "") => (v ? `<dt>${k}</dt><dd class="${cls}">${esc(v)}</dd>` : "");
-	const flag = f.provisional
-		? `<p class="now-flag">仮 — mgr がまだ決めていないので、doing で期限が最も近いタスクを出している${f.note ? `（${esc(f.note)}）` : ""}</p>`
-		: "";
-	const section = (h: string, body: string) => (body ? `<h3>${h}</h3><div class="now-md">${md(body)}</div>` : `<h3>${h}</h3><p class="now-empty">未記入</p>`);
-	const related = [
-		f.research ? `<a href="#" data-open="${esc(f.research)}">下調べ（${esc(f.research)}）</a>` : "",
-		`<a href="#" data-open="${esc(f.taskPath)}">タスクノート</a>`,
-	]
-		.filter(Boolean)
-		.join(" ・ ");
-	return `<section class="now-focus">${flag}<h2 class="now-title">${esc(f.title)}</h2>
-<dl class="now-props">${row("次の一手", f.nextAction)}${row("期限", f.due, hot ? "hot" : "")}${row("待ち", f.waitingFor)}${row("状態", f.status)}</dl>
-${f.reason ? `<p class="now-reason">${esc(f.reason)}</p>` : ""}
-${section("完了条件", f.goalMd)}${section("手順", f.stepsMd)}
-<p class="now-related">関連: ${related}</p></section>`;
-}
-
-function nowInquiryHtml(q: Inquiry): string {
+function askItemHtml(q: Inquiry): string {
 	const p = esc(q.path);
 	const input = q.options.length
-		? `<div class="now-opts">${q.options.map((o) => `<button type="button" class="now-opt" data-now-opt="${esc(o)}" data-now-path="${p}">${esc(o)}</button>`).join("")}</div>`
-		: `<div class="now-answer"><textarea class="now-input" rows="2" data-now-input="${p}" placeholder="返信（Cmd+Enter で送る）">${esc(replyDrafts.get(q.path) ?? "")}</textarea><button type="button" class="now-send" data-now-send="${p}">送る</button></div>`;
-	const pending = q.reply ? `<p class="now-pending">返信済み・宛先のセッションが閉じていて未配達: ${esc(q.reply)}</p>` : "";
-	return `<article class="now-q"><header><span class="now-from">${esc(q.from)}</span><span class="now-qtitle">${esc(q.title)}</span><a href="#" class="now-qopen" data-open="${p}">ノート</a></header>
-<div class="now-md">${md(q.bodyMd)}</div>${pending}${input}</article>`;
+		? `<div class="ask-opts">${q.options.map((o) => `<button type="button" class="ask-opt" data-ask-opt="${esc(o)}" data-ask-path="${p}">${esc(o)}</button>`).join("")}</div>`
+		: `<div class="ask-answer"><textarea class="ask-input" rows="2" data-ask-input="${p}" placeholder="返信（Cmd+Enter で送る）">${esc(replyDrafts.get(q.path) ?? "")}</textarea><button type="button" class="ask-send" data-ask-send="${p}">送る</button></div>`;
+	const pending = q.reply ? `<p class="ask-pending">返信済み・宛先のセッションが閉じていて未配達: ${esc(q.reply)}</p>` : "";
+	return `<article class="ask-q"><header><span class="ask-from">${esc(q.from)}</span><span class="ask-title">${esc(q.title)}</span><a href="#" class="ask-open" data-open="${p}">ノート</a></header>
+<div class="ask-md">${md(q.bodyMd)}</div>${pending}${input}</article>`;
 }
 
-function nowHtml(v: NowView): string {
-	const focus = v.focus ? nowFocusHtml(v.focus) : `<section class="now-focus"><p class="now-empty">いま決まっているタスクがない（now.json も doing のタスクもない）</p></section>`;
-	const inq = v.inquiries.length
-		? `<section class="now-inquiries"><h3>問い合わせ（${v.inquiries.length}）</h3>${v.inquiries.map(nowInquiryHtml).join("")}</section>`
-		: "";
-	return `<div class="now">${focus}${inq}</div>`;
-}
-
-async function openNow(keepScroll = false) {
-	const view = await api.now({});
-	rememberScroll();
-	let tab = docTabs.find((t) => t.path === NOW_TAB);
-	const reopen = !!tab;
-	if (!tab) {
-		tab = { path: NOW_TAB, label: NOW_LABEL, scroll: 0 };
-		docTabs.push(tab);
-	}
-	const sameDoc = current?.path === NOW_TAB;
-	const focused = document.activeElement instanceof HTMLTextAreaElement && docEl.contains(document.activeElement) ? document.activeElement.dataset["nowInput"] : undefined;
-	current = { path: NOW_TAB, fm: {}, body: "", mtime: 0 };
-	readerEl.hidden = false;
-	readerScroll.hidden = false;
-	graphTabEl.hidden = true;
-	sheetTabEl.hidden = true;
-	peopleTab.setVisible(false);
-	$("talk-about").hidden = true;
-	$("open-obsidian").hidden = true;
-	readerPath.textContent = "今（読み取りのみ。決めるのは mgr、問い合わせへの返信だけここでできる）";
-	propsEl.innerHTML = "";
-	docEl.innerHTML = nowHtml(view);
-	readerScroll.scrollTop = keepScroll && sameDoc ? tab.scroll : reopen ? tab.scroll : 0;
-	if (focused) docEl.querySelector<HTMLTextAreaElement>(`textarea[data-now-input="${CSS.escape(focused)}"]`)?.focus();
-	renderDocTabs();
+/** 未回答が 0 件なら出さない */
+function asksHtml(): string {
+	if (!inquiries.length) return "";
+	return `<section class="decide asks" data-key="asks"><h2>聞かれていること<span class="n">${inquiries.length}</span></h2><div>${inquiries.map(askItemHtml).join("")}</div></section>`;
 }
 
 // ───────── 「シート」タブ（sheet-preview のハブを iframe で出す。起動はしない） ─────────
@@ -1571,8 +1525,8 @@ sheetTabEl.addEventListener("click", (e) => {
 });
 
 async function sendReply(path: string, text: string) {
-	if (nowSending || !canSendReply(text)) return;
-	nowSending = true;
+	if (replySending || !canSendReply(text)) return;
+	replySending = true;
 	try {
 		const r = await api.replyInquiry({ path, text });
 		if (!r.ok) toast(`返信できなかった: ${r.error ?? "不明"}`);
@@ -1583,31 +1537,30 @@ async function sendReply(path: string, text: string) {
 	} catch {
 		toast("返信できなかった");
 	} finally {
-		nowSending = false;
+		replySending = false;
 	}
 	await refreshState();
-	if (current?.path === NOW_TAB) await openNow(true);
 }
 
-docEl.addEventListener("input", (e) => {
+boardEl.addEventListener("input", (e) => {
 	const t = e.target as HTMLElement;
-	if (t instanceof HTMLTextAreaElement && t.dataset["nowInput"]) replyDrafts.set(t.dataset["nowInput"], t.value);
+	if (t instanceof HTMLTextAreaElement && t.dataset["askInput"]) replyDrafts.set(t.dataset["askInput"], t.value);
 });
-docEl.addEventListener("keydown", (e) => {
+boardEl.addEventListener("keydown", (e) => {
 	const t = e.target as HTMLElement;
-	if (t instanceof HTMLTextAreaElement && t.dataset["nowInput"] && e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+	if (t instanceof HTMLTextAreaElement && t.dataset["askInput"] && e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
 		e.preventDefault();
-		void sendReply(t.dataset["nowInput"], t.value);
+		void sendReply(t.dataset["askInput"], t.value);
 	}
 });
-docEl.addEventListener("click", (e) => {
+boardEl.addEventListener("click", (e) => {
 	const el = e.target as HTMLElement;
-	const opt = el.closest<HTMLElement>("[data-now-opt]");
-	if (opt) return void sendReply(opt.dataset["nowPath"]!, opt.dataset["nowOpt"]!);
-	const send = el.closest<HTMLElement>("[data-now-send]");
+	const opt = el.closest<HTMLElement>("[data-ask-opt]");
+	if (opt) return void sendReply(opt.dataset["askPath"]!, opt.dataset["askOpt"]!);
+	const send = el.closest<HTMLElement>("[data-ask-send]");
 	if (send) {
-		const ta = docEl.querySelector<HTMLTextAreaElement>(`textarea[data-now-input="${CSS.escape(send.dataset["nowSend"]!)}"]`);
-		if (ta) void sendReply(send.dataset["nowSend"]!, ta.value);
+		const ta = boardEl.querySelector<HTMLTextAreaElement>(`textarea[data-ask-input="${CSS.escape(send.dataset["askSend"]!)}"]`);
+		if (ta) void sendReply(send.dataset["askSend"]!, ta.value);
 	}
 });
 
@@ -1639,8 +1592,7 @@ async function closeDocTab(path: string) {
 
 function renderDocTabs() {
 	boardTabsEl.innerHTML =
-		`<button class="btab" type="button" data-btab="" aria-current="${current === null}">ダッシュボード</button>` +
-		`<button class="btab btab-now" type="button" data-btab="${NOW_TAB}" aria-current="${current?.path === NOW_TAB}" title="いま集中すること（未回答の問い合わせ件数がバッジ）">${NOW_LABEL}${nowBadgeHtml()}</button>` +
+		`<button class="btab" type="button" data-btab="" aria-current="${current === null}" title="未回答の問い合わせ件数がバッジ">ダッシュボード${inquiryBadgeHtml()}</button>` +
 		`<button class="btab btab-sheet" type="button" data-btab="${SHEET_TAB}" aria-current="${current?.path === SHEET_TAB}" title="スプレッドシートのプレビュー（sheet-preview のハブ）">${SHEET_LABEL}</button>` +
 		dynamicDocTabs(docTabs)
 			.map(
@@ -1651,9 +1603,9 @@ function renderDocTabs() {
 	(docTabs.some((t) => t.path === GRAPH_TAB) ? "" : `<button class="btab gopen" type="button" data-btab="${GRAPH_TAB}" title="アイデア・タスク・目標・PJ のつながりを大きく見る">アイデアのグラフ</button>`) +
 		(docTabs.some((t) => t.path === PEOPLE_TAB) ? "" : `<button class="btab gopen" type="button" data-btab="${PEOPLE_TAB}" title="関係者の人物と、プロジェクトでの指揮命令系統・関係をグラフと表で見る">${PEOPLE_LABEL}</button>`);
 }
-function nowBadgeHtml(): string {
-	const b = nowBadge(unansweredCount(state?.messages ?? []));
-	return b ? `<span class="now-badge" aria-label="未回答の問い合わせ ${esc(b)} 件">${b}</span>` : "";
+function inquiryBadgeHtml(): string {
+	const b = inquiryBadge(unansweredCount(state?.messages ?? []));
+	return b ? `<span class="ask-badge" aria-label="未回答の問い合わせ ${esc(b)} 件">${b}</span>` : "";
 }
 boardTabsEl.addEventListener("click", (e) => {
 	const el = e.target as HTMLElement;
@@ -2411,7 +2363,6 @@ initDrop({
 window.addEventListener("focus", () => post.windowFocus({ focused: true }));
 window.addEventListener("blur", () => post.windowFocus({ focused: false }));
 document.addEventListener("visibilitychange", () => {
-	if (shouldRefreshNow(current?.path, document.visibilityState === "visible")) void openDoc(NOW_TAB, true);
 	if (shouldRefreshSheet(current?.path, document.visibilityState === "visible")) void openDoc(SHEET_TAB);
 });
 document.addEventListener("visibilitychange", () => post.windowFocus({ focused: document.visibilityState === "visible" && document.hasFocus() }));
@@ -2423,14 +2374,18 @@ async function refreshState() {
 	const brief = state.briefs.find((b) => b.name === state!.today);
 	briefDoc = brief ? await api.readDoc({ path: brief.path }) : null;
 	goalsDoc = await api.readDoc({ path: "goals.md" });
+	try {
+		inquiries = await api.inquiries({});
+	} catch {
+		// 読めなければ前回のまま
+	}
 	renderBoard();
-	renderDocTabs(); // 「今」のバッジ（未回答の問い合わせ件数）
+	renderDocTabs(); // 「ダッシュボード」のバッジ（未回答の問い合わせ件数）
 }
 
 async function onStateChanged(paths: string[]) {
 	await refreshState();
 	if (current && paths.some((p) => p === current!.path)) openDoc(current.path, true);
-	else if (current?.path === NOW_TAB && paths.some((p) => /^(messages\/|tasks\/|research\/|state\/ui\/now\.json$)/.test(p))) void openDoc(NOW_TAB, true);
 }
 
 // ───────── 起動 ─────────
@@ -2483,8 +2438,9 @@ async function restoreAfterReload() {
 		// 読めない環境なら何もしない
 	}
 	if (saved && saved.docs.length) {
-		docTabs = saved.docs;
-		if (saved.current) await openDoc(saved.current);
+		const legacy = (p: string) => p === "app:now" || p === "app:readme"; // 廃止したタブ
+		docTabs = saved.docs.filter((t) => !legacy(t.path));
+		if (saved.current && !legacy(saved.current)) await openDoc(saved.current);
 		else renderDocTabs();
 	}
 	await showTerm(pickTerm(saved?.term, terms.map((t) => t.id)));
