@@ -1631,74 +1631,6 @@ h2[data-fold]:hover {
 	white-space: nowrap;
 }
 
-/* ───── アイデア ───── */
-.ideas {
-	border-top: 1px solid var(--ink);
-}
-.ideas h2 {
-	margin-top: 8px;
-}
-.ideas .igroup + .igroup {
-	margin-top: 8px;
-}
-.ideas .idea {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	border-bottom: 1px solid var(--rule);
-	padding: 6px 0;
-	transition: background 0.3s ease;
-}
-.ideas .idea.hl {
-	background: color-mix(in srgb, var(--focus) 12%, transparent);
-	box-shadow: inset 3px 0 0 var(--focus);
-}
-.ideas .open {
-	flex: 1;
-	min-width: 0;
-	display: grid;
-	grid-template-columns: 56px minmax(0, max-content) minmax(0, 1fr);
-	align-items: baseline;
-	gap: 12px;
-	text-align: left;
-	background: none;
-	border: 0;
-	padding: 0;
-}
-.ideas .ist {
-	font-size: var(--step--1);
-	color: var(--graphite);
-	white-space: nowrap;
-}
-.ideas .ist-新規::before {
-	content: "";
-	display: inline-block;
-	width: 6px;
-	height: 6px;
-	border-radius: 50%;
-	background: var(--focus);
-	margin-right: 4px;
-	vertical-align: 1px;
-}
-.ideas .t {
-	font-weight: 500;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.ideas .s,
-.ideas .src {
-	font-size: var(--step--1);
-	color: var(--graphite);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.ideas .src {
-	flex: none;
-	max-width: 14em;
-}
-
 /* ───── タスクに添える印（アイデアの数・下調べ・重い） ───── */
 .tbs {
 	flex: none;
@@ -1799,30 +1731,6 @@ button.tb:hover {
 	max-width: min(720px, calc(100vw - 48px));
 }
 
-/* ───── アイデア：一覧 / グラフの切り替え ───── */
-.ideas h2 .vt {
-	margin-left: auto;
-	display: inline-flex;
-	align-items: baseline;
-	gap: 0;
-	font-weight: 400;
-}
-.vt button[data-iview] {
-	background: none;
-	border: 1px solid var(--rule);
-	padding: 0 8px;
-	line-height: 20px;
-	font-size: var(--step--1);
-	color: var(--graphite);
-}
-.vt button[data-iview]:first-child {
-	border-radius: 4px 0 0 4px;
-}
-.vt button[data-iview]:nth-child(2) {
-	border-radius: 0 4px 4px 0;
-	border-left: 0;
-	margin-right: 12px;
-}
 .vt button[aria-pressed="true"] {
 	background: var(--ink);
 	border-color: var(--ink);
@@ -1833,13 +1741,6 @@ button.tb:hover {
 }
 
 /* ───── アイデアのグラフ ───── */
-.igraph-slot {
-	height: 380px;
-	border: 1px solid var(--rule);
-	border-radius: 6px;
-	background: var(--paper-2);
-	overflow: hidden;
-}
 .igraph {
 	width: 100%;
 	height: 100%;
@@ -1849,20 +1750,6 @@ button.tb:hover {
 	width: 100%;
 	height: 100%;
 	touch-action: none;
-}
-.reader-graph {
-	flex: 1;
-	min-height: 0;
-	display: flex;
-	flex-direction: column;
-}
-.reader-graph .igraph {
-	flex: 1;
-	min-height: 0;
-}
-.reader-graph .igraph-legend {
-	padding: 6px 32px 10px;
-	border-top: 1px solid var(--rule);
 }
 .igraph-legend {
 	display: flex;
@@ -2396,14 +2283,12 @@ body.dnd-active .dock {
 /* 大分類: カード（--seg を各セグメントで差し替える） */
 .selfmgr { --seg: var(--seg-self); --mark: "◇"; }
 .gantt { --seg: var(--seg-wbs); --mark: "■"; }
-.ideas { --seg: var(--seg-ideas); --mark: "●"; }
 .agents { --seg: var(--seg-agents); --mark: "▼"; }
 .brief { --seg: var(--seg-brief); --mark: "◉"; }
 [data-key="runs"] { --seg: var(--seg-runs); --mark: "⬟"; }
 [data-key="running"] { --seg: var(--seg-running); --mark: "◐"; }
 .board-scroll > section.selfmgr,
 .board-scroll > section.gantt,
-.board-scroll > section.ideas,
 .board-scroll > section.agents,
 .board-scroll > section.lowcard {
 	border-left: 4px solid var(--seg);

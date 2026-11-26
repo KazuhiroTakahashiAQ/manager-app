@@ -8,9 +8,10 @@ import { initDrop } from "./drop";
 import { FileTab } from "./file-tab";
 import { registerPathLinks } from "./term-links";
 import { nextMode } from "./mode-cycle";
-import { IdeaGraph, type GraphEdge, type GraphNode } from "./graph";
 import { PeopleTab } from "./people-tab";
 import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
+import { IDEAS_LABEL, IDEAS_TAB } from "./ideas-view";
+import { IdeasTab } from "./ideas-tab";
 import { childLabel, clampNameW, NAME_W_KEY, parseNameW } from "./wbs-name";
 import { descendantCounts,hiddenFlags, parseCollapsed, serializeCollapsed, type FoldRow } from "./wbs-fold";
 import { isRunActive, noteBusy, parseBusyAt, parseRunFold, reconcileRunFold, serializeBusyAt, serializeRunFold, setRunOpen } from "./runs-fold";
@@ -116,7 +117,6 @@ let terms: TermInfo[] = [];
 let currentId = "main";
 let current: Doc | null = null;
 let briefDoc: Doc | null = null;
-let goalsDoc: Doc | null = null;
 
 const esc = (s: string) =>
 	s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -176,15 +176,8 @@ function byDue(a: Item, b: Item) {
 
 // ───────── 盤面 ─────────
 
-let renderPending = false;
 function renderBoard() {
 	if (!state) return;
-	// グラフを掴んでいる間は DOM を作り直さない（離したら描き直す）
-	if (graph.dragging) {
-		renderPending = true;
-		return;
-	}
-	renderPending = false;
 	const s = state;
 	dateEl.textContent = new Date(`${s.today}T00:00`).toLocaleDateString("ja-JP", { month: "long", day: "numeric", weekday: "short" });
 
@@ -195,8 +188,8 @@ function renderBoard() {
 	if (s.inboxCount) facts.push(`inbox ${s.inboxCount}`);
 	factsEl.textContent = facts.join("　");
 
-	boardEl.innerHTML = [selfHtml(s), ganttHtml(s), ideasHtml(s), agentsHtml(s), lowerHtml(s)].join("");
-	mountGraph();
+	boardEl.innerHTML = [selfHtml(s), ganttHtml(s), agentsHtml(s), lowerHtml(s)].join("");
+	ideasTab.setData(s.ideas, s.tasks);
 	peopleTab.setData(s.people, s.projects, s.orgs);
 	drawProgressLine();
 }
@@ -264,84 +257,23 @@ function taskBadges(t: Item): string {
 	return out.length ? `<span class="tbs">${out.join("")}</span>` : "";
 }
 
-/** アイデアを route（タスク / 目標 / 単独）ごとに。実行は後回しなので、新規・温め中だけ */
-let ideaFocus = "";
-function ideasHtml(s: VaultState): string {
-	const list = s.ideas.filter(isOpenIdea);
-	const routes: [string, string][] = [
-		["タスク", "タスクに紐づく"],
-		["目標", "目標に効く"],
-		["単独", "単独"],
-	];
-	const routeOf = (i: Item) => (["タスク", "目標"].includes(fm(i, "route")) ? fm(i, "route") : "単独");
-	const body = list.length
-		? routes
-				.map(([key, label]) => {
-					const items = list.filter((i) => routeOf(i) === key);
-					if (!items.length) return "";
-					return `<div class="igroup"><h3>${esc(label)}<span class="n">${items.length}</span></h3>${items
-						.map((i) => {
-							const tp = taskRef(fm(i, "task"));
-							const to = key === "タスク" && tp ? taskName(tp) : key === "目標" ? fm(i, "goal") : fm(i, "project");
-							const hl = ideaFocus && tp === ideaFocus ? " hl" : "";
-							return `<div class="idea${hl}">
-								<button class="open" type="button" data-open="${esc(i.path)}" title="${esc(i.summary)}">
-									<span class="ist ist-${esc(fm(i, "status") || "新規")}">${esc(fm(i, "status") || "新規")}</span>
-									<span class="t">${esc(ideaTitle(i))}</span>
-									<span class="s">${esc(to)}</span>
-								</button>
-								<span class="src">${esc([fm(i, "source"), md5(fm(i, "created").slice(0, 10))].filter(Boolean).join(" · "))}</span>
-								<button class="ask" type="button" data-ask="${esc(i.path)}">話す</button>
-							</div>`;
-						})
-						.join("")}</div>`;
-				})
-				.join("")
-		: `<p class="none">まだない。思いつきは mgr・sub mgr のどこで話しても、ここに積まれる</p>`;
-	const graphMode = ideasView === "graph";
-	return `<section class="ideas ${foldCls("ideas")}" data-key="ideas">
-		<h2 data-fold="ideas">アイデア<span class="n">${list.length || ""}</span><span class="note">実行は後回し。関係するタスクがあればそこに紐づける</span>
-			<span class="vt"><button type="button" data-iview="list" aria-pressed="${!graphMode}">一覧</button><button type="button" data-iview="graph" aria-pressed="${graphMode}">グラフ</button><button type="button" class="link" data-btab="${GRAPH_TAB}">大きく開く</button></span>
-		</h2>
-		<div class="fold-body">${graphMode ? `<div class="igraph-slot" id="igraph-slot"></div>${GRAPH_LEGEND}` : body}</div>
-	</section>`;
-}
-
-/** タスクの「アイデア n」：1 件ならそのノート、複数ならアイデア欄のそのタスクの分を目立たせる */
+/** タスクの「アイデア n」：1 件ならそのノート、複数ならアイデアタブをそのタスクの分に絞って開く */
 function showIdeasOf(taskPath: string) {
 	const ids = ideasOf(taskPath);
 	if (ids.length === 1) return void openDoc(ids[0]!.path);
-	ideaFocus = taskPath;
-	ideasView = "list";
-	store("ideasView", ideasView);
-	folded.delete("ideas");
-	store("folded", JSON.stringify([...folded]));
-	renderBoard();
-	boardEl.querySelector(".ideas .idea.hl")?.scrollIntoView({ block: "center", behavior: "smooth" });
-	setTimeout(() => {
-		ideaFocus = "";
-		boardEl.querySelectorAll(".ideas .idea.hl").forEach((el) => el.classList.remove("hl"));
-	}, 4000);
+	openIdeasTab();
+	ideasTab.focusTask(taskPath);
 }
 
-// ───────── アイデアのグラフ（盤面のアイデア欄と、ノートのタブ「アイデアのグラフ」で同じものを使う） ─────────
-
-const GRAPH_TAB = "graph:ideas";
-const GRAPH_LEGEND = `<p class="igraph-legend"><span class="lg idea">アイデア</span><span class="lg task">タスク</span><span class="lg goal">目標</span><span class="lg project">PJ</span><span class="hint">ドラッグで動かす・ホイールで拡大・ダブルクリックで全体・押すと開く</span></p>`;
-let ideasView: "list" | "graph" = load("ideasView") === "graph" ? "graph" : "list";
-
-const graph = new IdeaGraph(
-	(n) => {
-		if (n.path) void openDoc(n.path);
-	},
-	() => {
-		if (renderPending) renderBoard();
-	},
-);
-const graphTabEl = document.createElement("div");
-graphTabEl.className = "reader-graph";
-graphTabEl.hidden = true;
-readerEl.appendChild(graphTabEl);
+const ideasTab = new IdeasTab({
+	openNote: (path) => void openDoc(path),
+	talk: (path, text) => pasteQuote(path, "", text),
+	readDoc: (path) => api.readDoc({ path }),
+	md,
+	load,
+	store,
+});
+readerEl.appendChild(ideasTab.el);
 const peopleTab = new PeopleTab({
 	openNote: (path) => void openDoc(path),
 	talk: (path, text) => pasteQuote(path, "", text),
@@ -355,83 +287,21 @@ sheetTabEl.className = "reader-sheet";
 sheetTabEl.hidden = true;
 readerEl.appendChild(sheetTabEl);
 
-/** goals.md の「## 四半期目標」の番号付き・箇条書きの項目（空は除く） */
-function goalNames(doc: Doc | null): string[] {
-	if (!doc) return [];
-	const lines = doc.body.split("\n");
-	const i = lines.findIndex((l) => /^##\s*四半期目標/.test(l.trim()));
-	if (i < 0) return [];
-	const out: string[] = [];
-	for (const l of lines.slice(i + 1)) {
-		if (/^##\s/.test(l)) break;
-		const m = /^\s*(?:\d+[.)]|[-*])\s+(.+)$/.exec(l);
-		if (m && m[1]!.trim()) out.push(m[1]!.trim());
-	}
-	return out;
-}
-
-/** ノード: アイデア・紐づくタスク（と親）・目標・PJ。エッジ: アイデア→タスク/目標/PJ、タスク→親/PJ */
-function graphData(s: VaultState): { nodes: GraphNode[]; edges: GraphEdge[] } {
-	const nodes = new Map<string, GraphNode>();
-	const edges = new Map<string, GraphEdge>();
-	const link = (a: string, b: string) => a !== b && edges.set(`${a}>${b}`, { a, b });
-	const byName = new Map(s.tasks.map((t) => [t.name, t]));
-	const project = (name: string) => {
-		const id = `pj:${name}`;
-		if (!nodes.has(id)) nodes.set(id, { id, kind: "project", label: name });
-		return id;
-	};
-	const goal = (name: string) => {
-		const id = `goal:${name}`;
-		if (!nodes.has(id)) nodes.set(id, { id, kind: "goal", label: name, path: "goals.md" });
-		return id;
-	};
-	const task = (t: Item): string => {
-		const id = `task:${t.path}`;
-		if (nodes.has(id)) return id;
-		nodes.set(id, { id, kind: "task", label: titleOf(t), status: fm(t, "status"), path: t.path });
-		const parent = byName.get(parentOf(t));
-		if (parent && parent !== t) link(id, task(parent));
-		if (fm(t, "project")) link(id, project(fm(t, "project")));
-		return id;
-	};
-	for (const g of goalNames(goalsDoc)) goal(g);
-	for (const i of s.ideas) {
-		const id = `idea:${i.path}`;
-		nodes.set(id, { id, kind: "idea", label: ideaTitle(i), status: fm(i, "status") || "新規", path: i.path });
-		const t = s.tasks.find((x) => x.path === taskRef(fm(i, "task")));
-		if (t) link(id, task(t));
-		if (fm(i, "goal")) link(id, goal(fm(i, "goal")));
-		if (fm(i, "project")) link(id, project(fm(i, "project")));
-	}
-	return { nodes: [...nodes.values()], edges: [...edges.values()] };
-}
-
-/** 見えている場所（ノートのタブか、アイデア欄）にグラフを置いて描く */
-function mountGraph() {
-	if (!state) return;
-	const host = current?.path === GRAPH_TAB ? graphTabEl : boardEl.querySelector<HTMLElement>("#igraph-slot");
-	if (!host) return;
-	graph.setData(...Object.values(graphData(state)) as [GraphNode[], GraphEdge[]], "アイデアがまだない（ideas/）");
-	if (graph.el.parentElement !== host) host.appendChild(graph.el);
-	graph.refresh();
-}
-
-function openGraphTab() {
+/** 「アイデア」タブ（ideas/ を表とグラフで。中身は ideas-tab.ts） */
+function openIdeasTab() {
 	rememberScroll();
-	if (!docTabs.some((t) => t.path === GRAPH_TAB)) docTabs.push({ path: GRAPH_TAB, label: "アイデアのグラフ", scroll: 0 });
-	current = { path: GRAPH_TAB, fm: {}, body: "", mtime: 0 };
+	if (!docTabs.some((t) => t.path === IDEAS_TAB)) docTabs.push({ path: IDEAS_TAB, label: IDEAS_LABEL, scroll: 0 });
+	current = { path: IDEAS_TAB, fm: {}, body: "", mtime: 0 };
 	readerEl.hidden = false;
 	readerScroll.hidden = true;
-	graphTabEl.hidden = false;
 	sheetTabEl.hidden = true;
 	peopleTab.setVisible(false);
-	readerPath.textContent = "アイデアのグラフ（アイデア・紐づくタスク・目標・PJ）";
+	if (state) ideasTab.setData(state.ideas, state.tasks);
+	ideasTab.setVisible(true);
+	readerPath.textContent = "アイデア（ideas/ の思いつき。表とグラフを切り替え、状態と route で絞る）";
 	$("talk-about").hidden = true;
 	$("open-obsidian").hidden = true;
 	renderDocTabs();
-	mountGraph();
-	graphTabEl.querySelector(".igraph-legend") ?? graphTabEl.insertAdjacentHTML("beforeend", GRAPH_LEGEND);
 }
 
 /** 「関係者」タブ（人物ノート・PJ の関係者をグラフと表で。中身は people-tab.ts） */
@@ -441,8 +311,8 @@ function openPeopleTab() {
 	current = { path: PEOPLE_TAB, fm: {}, body: "", mtime: 0 };
 	readerEl.hidden = false;
 	readerScroll.hidden = true;
-	graphTabEl.hidden = true;
 	sheetTabEl.hidden = true;
+	ideasTab.setVisible(false);
 	if (state) peopleTab.setData(state.people, state.projects, state.orgs);
 	peopleTab.setVisible(true);
 	readerPath.textContent = "関係者（memory/people の人物と memory/pj の関係者。グラフと表を切り替え、プロジェクトで絞る）";
@@ -1312,16 +1182,6 @@ boardEl.addEventListener("click", (e) => {
 	if (lk) return openLink(lk.dataset.lk!, lk.dataset.target!);
 	const term = t.closest<HTMLElement>("[data-term]");
 	if (term) return void showTerm(term.dataset.term!);
-	const iview = t.closest<HTMLElement>("[data-iview]");
-	if (iview) {
-		ideasView = iview.dataset.iview === "graph" ? "graph" : "list";
-		store("ideasView", ideasView);
-		folded.delete("ideas");
-		store("folded", JSON.stringify([...folded]));
-		return renderBoard();
-	}
-	const gopen = t.closest<HTMLElement>("[data-btab]");
-	if (gopen?.dataset.btab === GRAPH_TAB) return openGraphTab();
 	const ideas = t.closest<HTMLElement>("[data-ideas]");
 	if (ideas) return showIdeasOf(ideas.dataset.ideas!);
 	const run = t.closest<HTMLElement>("[data-run]");
@@ -1338,7 +1198,7 @@ const boardTabsEl = $("board-tabs");
 const isVaultPath = (p: string) => !p.startsWith("/");
 
 async function openDoc(path: string, keepScroll = false) {
-	if (path === GRAPH_TAB) return openGraphTab();
+	if (path === IDEAS_TAB) return openIdeasTab();
 	if (path === PEOPLE_TAB) return openPeopleTab();
 	if (path === SHEET_TAB) return openSheet();
 	const doc = await api.readDoc({ path });
@@ -1354,9 +1214,9 @@ async function openDoc(path: string, keepScroll = false) {
 	current = doc;
 	readerEl.hidden = false;
 	readerScroll.hidden = false;
-	graphTabEl.hidden = true;
 	sheetTabEl.hidden = true;
 	peopleTab.setVisible(false);
+	ideasTab.setVisible(false);
 	readerPath.textContent = isVaultPath(doc.path) ? doc.path : shortPath(doc.path);
 	$("open-obsidian").textContent = isVaultPath(doc.path) ? "Obsidian で開く" : "既定のアプリで開く";
 	const today = state?.today ?? "";
@@ -1389,9 +1249,9 @@ async function openSheet() {
 	current = { path: SHEET_TAB, fm: {}, body: "", mtime: 0 };
 	readerEl.hidden = false;
 	readerScroll.hidden = true;
-	graphTabEl.hidden = true;
 	sheetTabEl.hidden = false;
 	peopleTab.setVisible(false);
+	ideasTab.setVisible(false);
 	$("talk-about").hidden = true;
 	$("open-obsidian").hidden = true;
 	readerPath.textContent = "シート（sheet-preview のハブ。読み取りタブ）";
@@ -1416,8 +1276,8 @@ function closeDoc() {
 	current = null;
 	readerEl.hidden = true;
 	peopleTab.setVisible(false);
+	ideasTab.setVisible(false);
 	renderDocTabs();
-	mountGraph(); // アイデア欄がグラフなら、そこへ戻す
 }
 
 async function closeDocTab(path: string) {
@@ -1441,7 +1301,7 @@ function renderDocTabs() {
 					`<button class="btab" type="button" data-btab="${esc(t.path)}" aria-current="${current?.path === t.path}" title="${esc(t.path)}"><span class="label">${esc(t.label)}</span><span class="x" data-bclose="${esc(t.path)}" title="閉じる">×</span></button>`,
 			)
 			.join("") +
-	(docTabs.some((t) => t.path === GRAPH_TAB) ? "" : `<button class="btab gopen" type="button" data-btab="${GRAPH_TAB}" title="アイデア・タスク・目標・PJ のつながりを大きく見る">アイデアのグラフ</button>`) +
+	(docTabs.some((t) => t.path === IDEAS_TAB) ? "" : `<button class="btab gopen" type="button" data-btab="${IDEAS_TAB}" title="思いつき（ideas/）を表とグラフで見る">${IDEAS_LABEL}</button>`) +
 		(docTabs.some((t) => t.path === PEOPLE_TAB) ? "" : `<button class="btab gopen" type="button" data-btab="${PEOPLE_TAB}" title="関係者の人物と、プロジェクトでの指揮命令系統・関係をグラフと表で見る">${PEOPLE_LABEL}</button>`);
 }
 boardTabsEl.addEventListener("click", (e) => {
@@ -2209,7 +2069,6 @@ async function refreshState() {
 	state = await api.getState({});
 	const brief = state.briefs.find((b) => b.name === state!.today);
 	briefDoc = brief ? await api.readDoc({ path: brief.path }) : null;
-	goalsDoc = await api.readDoc({ path: "goals.md" });
 	renderBoard();
 	renderDocTabs();
 }
