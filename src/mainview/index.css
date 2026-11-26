@@ -204,12 +204,6 @@ button.deep:hover {
 	overflow-y: auto;
 	padding: 8px 32px 40px;
 }
-.board-scroll > section {
-	margin-top: 28px;
-}
-.board-scroll > section:first-child {
-	margin-top: 8px;
-}
 .board-scroll h2 {
 	font-size: var(--step-0);
 	font-weight: 500;
@@ -2053,7 +2047,7 @@ body {
 .board-scroll {
 	padding: 4px 4px 24px;
 }
-.board-scroll > section {
+.bcol > section {
 	background: var(--glass);
 	-webkit-backdrop-filter: var(--glass-blur);
 	backdrop-filter: var(--glass-blur);
@@ -2062,11 +2056,69 @@ body {
 	box-shadow: var(--glass-shadow);
 	padding: 14px 20px 16px;
 }
-.board-scroll > section {
-	margin-top: 12px;
+/* カードの並び（最大 2 列。board-layout.ts / board-dnd.ts） */
+.bcols {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	align-items: start;
 }
-.board-scroll > section:first-child {
-	margin-top: 0;
+.bcols.n2,
+.bcols.bdrag {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.bcol {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+	min-height: 48px;
+	border-radius: var(--card-r);
+	transition: background 0.15s ease;
+}
+.bcol > section > h2 {
+	cursor: grab;
+}
+.bempty {
+	display: none;
+}
+.bdrag .bempty {
+	display: flex;
+	align-items: flex-start;
+	justify-content: center;
+	min-height: 160px;
+	padding-top: 24px;
+	border: 2px dashed var(--rule);
+	color: var(--graphite);
+	font-size: var(--step--1);
+}
+.bdrag .bcol.bover {
+	background: color-mix(in srgb, var(--focus) 6%, transparent);
+}
+.bdrag .bempty.bover {
+	border-color: var(--focus);
+	color: var(--focus);
+}
+.bph {
+	flex: none;
+	border: 2px dashed var(--focus);
+	border-radius: var(--card-r);
+	background: color-mix(in srgb, var(--focus) 12%, transparent);
+}
+.bfloat {
+	position: fixed;
+	z-index: 60;
+	margin: 0;
+	pointer-events: none;
+	opacity: 0.92;
+	cursor: grabbing;
+	box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35), 0 0 0 1px color-mix(in srgb, var(--focus) 50%, transparent);
+}
+.bdragging,
+.bdragging * {
+	user-select: none;
+	-webkit-user-select: none;
+	cursor: grabbing !important;
 }
 
 /* ノート（盤面の上に重ねる） */
@@ -2287,10 +2339,10 @@ body.dnd-active .dock {
 .brief { --seg: var(--seg-brief); --mark: "◉"; }
 [data-key="runs"] { --seg: var(--seg-runs); --mark: "⬟"; }
 [data-key="running"] { --seg: var(--seg-running); --mark: "◐"; }
-.board-scroll > section.selfmgr,
-.board-scroll > section.gantt,
-.board-scroll > section.agents,
-.board-scroll > section.lowcard {
+.bcol > section.selfmgr,
+.bcol > section.gantt,
+.bcol > section.agents,
+.bcol > section.lowcard {
 	border-left: 4px solid var(--seg);
 }
 .board-scroll h2[data-fold]::before {

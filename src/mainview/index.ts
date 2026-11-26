@@ -10,6 +10,8 @@ import { registerPathLinks } from "./term-links";
 import { nextMode } from "./mode-cycle";
 import { PeopleTab } from "./people-tab";
 import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
+import { collapseTo1, parseLayout, serializeLayout } from "./board-layout";
+import { initBoardDnd } from "./board-dnd";
 import { IDEAS_LABEL, IDEAS_TAB } from "./ideas-view";
 import { IdeasTab } from "./ideas-tab";
 import { childLabel, clampNameW, NAME_W_KEY, parseNameW } from "./wbs-name";
@@ -176,6 +178,31 @@ function byDue(a: Item, b: Item) {
 
 // ───────── 盤面 ─────────
 
+/** カードの並び（最大 2 列。localStorage の boardLayout。つかんで動かすのは board-dnd.ts） */
+const NARROW_PX = 900;
+let boardLayout = parseLayout(load("boardLayout"));
+let boardNarrow = false;
+let boardDragging = false;
+let boardRenderPending = false;
+initBoardDnd({
+	root: boardEl,
+	layout: () => boardLayout,
+	enabled: () => !boardNarrow,
+	commit: (next) => {
+		boardLayout = next;
+		store("boardLayout", serializeLayout(next));
+	},
+	onState: (d) => {
+		boardDragging = d;
+		if (!d && boardRenderPending) renderBoard();
+	},
+});
+// 幅が 900px を境に変わったら、1 列表示 ⇄ 保存した列に切り替える
+new ResizeObserver(() => {
+	const narrow = boardEl.clientWidth > 0 && boardEl.clientWidth < NARROW_PX;
+	if (narrow !== boardNarrow && state) renderBoard();
+}).observe(boardEl);
+
 function renderBoard() {
 	if (!state) return;
 	const s = state;
@@ -188,7 +215,16 @@ function renderBoard() {
 	if (s.inboxCount) facts.push(`inbox ${s.inboxCount}`);
 	factsEl.textContent = facts.join("　");
 
-	boardEl.innerHTML = [selfHtml(s), ganttHtml(s), agentsHtml(s), lowerHtml(s)].join("");
+	if (boardDragging) {
+		boardRenderPending = true;
+		return;
+	}
+	boardRenderPending = false;
+	const low = lowerHtml(s);
+	const cards: Record<string, string> = { selfmgr: selfHtml(s), gantt: ganttHtml(s), brief: low.brief, runs: runsHtml(s), running: low.running, agents: agentsHtml(s) };
+	boardNarrow = boardEl.clientWidth > 0 && boardEl.clientWidth < NARROW_PX;
+	const cols = boardNarrow ? collapseTo1(boardLayout) : boardLayout;
+	boardEl.innerHTML = `<div class="bcols n${cols.length}">${cols.map((c, i) => `<div class="bcol" data-col="${i}">${c.map((id) => cards[id] ?? "").join("")}</div>`).join("")}</div>`;
 	ideasTab.setData(s.ideas, s.tasks);
 	peopleTab.setData(s.people, s.projects, s.orgs);
 	drawProgressLine();
@@ -1093,13 +1129,14 @@ function toolName(name: string): string {
 	return name.replace(/^mcp__(claude_ai_)?[^_]*?__/, "").replace(/^GAIA_[A-Za-z_]+?_MCP__/, "");
 }
 
-function lowerHtml(s: VaultState): string {
+/** ブリーフと「動いているもの」のカード（実行状況は runsHtml） */
+function lowerHtml(s: VaultState): { brief: string; running: string } {
 	const brief = s.briefs.find((b) => b.name === s.today);
 	const jobs = s.jobs.filter((j) => fm(j, "enabled") !== "false");
 	const slack = s.docs.find((x) => x.path === "slack/index.md");
 	const link = (path: string, label: string, sub: string) =>
 		`<li><button class="link" type="button" data-open="${esc(path)}">${esc(label)}</button><span>${esc(sub)}</span></li>`;
-	return `<section class="lowcard brief ${foldCls("brief")}" data-key="brief">
+	const briefCard = `<section class="lowcard brief ${foldCls("brief")}" data-key="brief">
 			<h2 data-fold="brief">今日のブリーフ${brief ? `<button class="link" type="button" data-open="${esc(brief.path)}">全文</button>` : ""}</h2>
 			<div class="fold-body">${
 				`<div class="brief-body">${timelineHtml(s)}${
@@ -1108,9 +1145,8 @@ function lowerHtml(s: VaultState): string {
 						: `<p class="none">ブリーフはまだない。<button class="link" type="button" data-run="/gm">朝ブリーフを作る</button></p>`
 				}</div>`
 			}</div>
-		</section>
-		${runsHtml(s)}
-		<section class="lowcard ${foldCls("running")}" data-key="running">
+		</section>`;
+	const runningCard = `<section class="lowcard ${foldCls("running")}" data-key="running">
 			<h2 data-fold="running">動いているもの</h2>
 			<div class="fold-body">
 			<ul class="facts-list">
@@ -1130,6 +1166,7 @@ function lowerHtml(s: VaultState): string {
 			}
 			</div>
 		</section>`;
+	return { brief: briefCard, running: runningCard };
 }
 
 function briefExcerpt(body: string): string {
