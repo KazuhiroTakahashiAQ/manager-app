@@ -210,6 +210,8 @@ export type ManagerRPC = {
 		{
 			getState: { params: {}; response: VaultState };
 			readDoc: { params: { path: string }; response: Doc | null };
+			/** worker の定義（.claude/agents/<file>）の model / effort を書き換える。mtime は画面が読んだときのもの（競合検出）。effort "" は未指定（行を消す） */
+			saveAgent: { params: { file: string; model: string; effort: string; mtime: number }; response: { ok: boolean; error?: string; mtime?: number } };
 			/** sheet-preview ハブの今の状態（ping のみ。起動はアプリ起動時に済んでいる） */
 			sheetHub: { params: {}; response: { state: "running" | "started" | "foreign" | "down" | "no-script" | "failed" } };
 			terms: { params: {}; response: TermInfo[] };

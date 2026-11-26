@@ -10,6 +10,7 @@ import { registerPathLinks } from "./term-links";
 import { nextMode } from "./mode-cycle";
 import { PeopleTab } from "./people-tab";
 import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
+import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
 import { collapseTo1, parseLayout, serializeLayout } from "./board-layout";
 import { initBoardDnd } from "./board-dnd";
 import { IDEAS_LABEL, IDEAS_TAB } from "./ideas-view";
@@ -408,20 +409,19 @@ function agentsHtml(s: VaultState): string {
 		}),
 	];
 
+	const sel = (kind: "model" | "effort", cur: string, fixed: readonly string[], blank: string) => {
+		const opts = [...(kind === "effort" ? [""] : []), ...fixed];
+		if (cur && !opts.includes(cur)) opts.push(cur); // 既にある別の値は選択肢に残す
+		const label = (v: string) => (v === "" ? blank : v === "inherit" ? "inherit（継承）" : v);
+		return `<select class="agsel" data-ag-${kind} aria-label="${kind}">${opts.map((v) => `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(label(v))}</option>`).join("")}</select>`;
+	};
 	const workerRows = s.agents.map((a) => {
 		const name = fm(a, "name") || a.name;
 		const tools = fm(a, "tools");
 		const canWrite = !tools || /\b(Write|Edit|Bash|NotebookEdit)\b/.test(tools);
 		const running = workers.filter((w) => w.type === name && w.state === "running").length;
-		return row({
-			name,
-			role: `${canWrite ? "書ける" : "読むだけ"}。${firstSentence(fm(a, "description"))}`,
-			model: fm(a, "model") || "継承",
-			state: running ? `作業中 ${running}` : "待機",
-			busy: running > 0,
-			path: a.path,
-			title: fm(a, "description"),
-		});
+		const file = a.path.split("/").pop()!;
+		return `<div class="ag agw" data-ag-file="${esc(file)}" data-ag-mtime="${a.mtime}"><button class="open" type="button" data-open="${esc(a.path)}" title="${esc(fm(a, "description"))}"><span class="nm">${esc(name)}</span><span class="rl">${esc(`${canWrite ? "書ける" : "読むだけ"}。${firstSentence(fm(a, "description"))}`)}</span></button>${sel("model", fm(a, "model") || "inherit", AGENT_MODELS, "")}${sel("effort", fm(a, "effort"), AGENT_EFFORTS, "未指定")}<span class="st${running ? " busy" : ""}">${esc(running ? `作業中 ${running}` : "待機")}</span></div>`;
 	});
 
 	const jobRows = s.jobs.map((j) => {
@@ -447,7 +447,7 @@ function agentsHtml(s: VaultState): string {
 
 	return `<section class="agents ${foldCls("agents")}" data-key="agents">
 		<h2 data-fold="agents">エージェント<span class="note">押すと定義ファイルを開く</span></h2>
-		<div class="fold-body">${group("対話", talk)}${group("worker（サブエージェント）", workerRows)}${group("定期実行", jobRows)}${group("アプリの見張り", watchRows)}</div>
+		<div class="fold-body">${group("対話", talk)}${group("worker（サブエージェント）", workerRows)}${workerRows.length ? '<p class="agnote">model・effort は選ぶと定義ファイルに保存する。次に起動する worker から有効</p>' : ""}${group("定期実行", jobRows)}${group("アプリの見張り", watchRows)}</div>
 	</section>`;
 }
 
@@ -1195,6 +1195,31 @@ function parseFolded(raw: string | null): string[] {
 function foldCls(key: string) {
 	return `fold${folded.has(key) ? " folded" : ""}`;
 }
+
+/** worker の model / effort を選んだら定義ファイルに保存する */
+boardEl.addEventListener("change", async (e) => {
+	const t = e.target as HTMLElement;
+	const rowEl = t.closest<HTMLElement>(".agw[data-ag-file]");
+	if (!(t instanceof HTMLSelectElement) || !rowEl) return;
+	const model = rowEl.querySelector<HTMLSelectElement>("[data-ag-model]")!.value;
+	const effort = rowEl.querySelector<HTMLSelectElement>("[data-ag-effort]")!.value;
+	const file = rowEl.dataset.agFile!;
+	rowEl.querySelectorAll("select").forEach((x) => (x.disabled = true));
+	let r: { ok: boolean; error?: string; mtime?: number };
+	try {
+		r = await api.saveAgent({ file, model, effort, mtime: Number(rowEl.dataset.agMtime) });
+	} catch (err) {
+		r = { ok: false, error: String(err) };
+	}
+	rowEl.querySelectorAll("select").forEach((x) => (x.disabled = false));
+	if (r.ok) {
+		if (r.mtime) rowEl.dataset.agMtime = String(r.mtime);
+		toast(`${file.replace(/\.md$/, "")} を保存（model ${model}、effort ${effort || "未指定"}）。次に起動する worker から有効`);
+	} else {
+		toast(`保存できなかった: ${r.error ?? "不明"}`);
+		renderBoard(); // 画面を保存済みの値に戻す
+	}
+});
 
 boardEl.addEventListener("click", (e) => {
 	const t = e.target as HTMLElement;

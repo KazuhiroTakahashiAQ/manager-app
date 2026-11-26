@@ -4,6 +4,7 @@ import { homedir } from "os";
 import { dirname, isAbsolute, join, resolve } from "path";
 import type { ManagerRPC } from "../shared/types";
 import { Activity } from "./activity";
+import { saveAgentSettings } from "./agent-config";
 import { Compactor } from "./compact";
 import { DoneCloser } from "./closer";
 import { startDevReload } from "./dev-reload";
@@ -74,6 +75,7 @@ const rpc = BrowserView.defineRPC<ManagerRPC>({
 		requests: {
 			getState: () => vault.scan(),
 			readDoc: ({ path }) => vault.read(path) ?? readOutsideMd(path),
+			saveAgent: (req) => saveAgentSettings(MANAGER_DIR, req),
 			sheetHub: () => hubState(hubDeps).then((state) => ({ state })),
 			terms: () => hub.list(),
 			workers: () => readWorkers(MANAGER_DIR, hub.sessions()),
