@@ -16,6 +16,7 @@ import { descendantCounts,hiddenFlags, parseCollapsed, serializeCollapsed, type 
 import { isRunActive, noteBusy, parseBusyAt, parseRunFold, reconcileRunFold, serializeBusyAt, serializeRunFold, setRunOpen } from "./runs-fold";
 import { linePosition, lineSvg, ownLinePosition, progressRatio, rolledUpPosition, type PosNode, type Pt } from "./wbs-progress";
 import { runKindClass } from "./seg";
+import { indentPx, termForTask } from "./wbs-tab";
 import { assignSlots, fixedColor, slotColor } from "./tab-color";
 import { VTABS_DEFAULT, WAIT_LABEL, clampVtabsW, parseVtabsW, tipPosition, vtabsWFromPointer } from "./vtabs";
 import { MIN_SIZE, clampRatio, gridFlex, ratioFromPointer } from "./layout";
@@ -817,11 +818,12 @@ function ganttRow({ t, depth }: GanttRow, { start, due, progress }: RowPlan, kid
 	}
 
 	const term = termOfTask(t.path);
+	const tabColor = term ? tabColors().get(term.id) : undefined;
 	const mark = term ? (term.active ? '<span class="mk busy" title="作業中"></span>' : term.unread ? '<span class="mk unread" title="返事あり"></span>' : '<span class="mk room" title="sub mgr あり"></span>') : "";
 	// 子は「親名_」の接頭辞を除いた自分の作業名だけ出す（階層はインデントと wbs 番号で示す）
 	const label = depth > 0 ? childLabel(titleOf(t), parentOf(t)) : titleOf(t);
-	return `<div class="grow${closed ? " closed" : ""}${term && term.id === currentId ? " active" : ""}" data-wbs="${esc(t.path)}" data-depth="${depth}"${hidden ? " hidden" : ""}>
-		<div class="gname" style="--depth:${depth}">
+	return `<div class="grow${closed ? " closed" : ""}${term ? " has-tab" : ""}${term && term.id === currentId ? " active" : ""}" data-wbs="${esc(t.path)}" data-depth="${depth}"${tabColor ? ` style="--tab-color:${tabColor}"` : ""}${hidden ? " hidden" : ""}>
+		<div class="gname" style="--indent:${indentPx(depth)}px">
 			${wbsToggleHtml(t.path, label, kids)}
 			<span class="code">${esc(fm(t, "wbs"))}</span>
 			<button class="open" type="button" data-open="${esc(t.path)}" title="${esc(fm(t, "next_action"))}">${mark}<span class="ready ready-${r}" title="${r}"></span><span class="gtitle" title="${esc(titleOf(t))}">${esc(label)}</span></button>
@@ -1552,7 +1554,7 @@ function nearestHeading(node: Element, container: HTMLElement): string {
 
 type TV = { term: Terminal; fit: FitAddon; el: HTMLDivElement; attached: boolean };
 const tvs = new Map<string, TV>();
-const termOfTask = (path: string) => terms.find((t) => t.taskPath === path);
+const termOfTask = (path: string) => termForTask(terms, path);
 
 const THEME = {
 	background: "rgba(0, 0, 0, 0)", // ガラスのカード（.dock）を透かす

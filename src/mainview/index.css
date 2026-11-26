@@ -868,7 +868,7 @@ button.deep:hover {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	padding: 4px 8px 4px calc(var(--depth) * 16px);
+	padding: 4px 8px 4px calc(var(--indent, 0px) + 4px);
 	min-width: 0;
 }
 .grow[hidden] {
@@ -932,9 +932,6 @@ button.gtw:hover {
 	color: var(--graphite);
 	text-decoration: line-through;
 	font-weight: 400;
-}
-.grow.active .gname {
-	box-shadow: inset 3px 0 0 var(--cover);
 }
 /* 準備の段階を名前の前の小さな四角で */
 .grow .ready {
@@ -2432,6 +2429,25 @@ body.dnd-active .dock {
 }
 .grow:not([data-depth="0"]):not([data-depth="1"]) .gname {
 	box-shadow: inset 2px 0 0 var(--sub-wbs-2);
+}
+/* 子のインデント: 深さ 1 段（24px）ごとに縦のガイド線。親の行は題名を太く */
+.grow:not([data-depth="0"]) .gname {
+	background-image: repeating-linear-gradient(to right, transparent 0 11px, var(--rule) 11px 12px, transparent 12px 24px);
+	background-size: var(--indent, 0px) 100%;
+	background-repeat: no-repeat;
+}
+.grow[data-depth="0"] .gtitle {
+	font-weight: 600;
+}
+/* sub mgr のタブの色: 対応するタブがある行は左端をタブの色に、選択中のタブの行は行全体を薄く塗って太い線に */
+.grow.has-tab .gname {
+	box-shadow: inset 4px 0 0 var(--tab-color);
+}
+.grow.active {
+	background-color: color-mix(in srgb, var(--tab-color) 14%, transparent);
+}
+.grow.active .gname {
+	box-shadow: inset 8px 0 0 var(--tab-color);
 }
 
 /* 小分類: タスクの印（アイデア = 桃の実線 / 下調べ = 青の実線 / 重い = 破線のまま） */
