@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ensureHub, hubState, pingHub, serveScriptPath, type FetchLike, type HubDeps, type PingResult } from "./sheethub";
+import { ensureHub, hubEnv, hubState, pingHub, serveScriptPath, type FetchLike, type HubDeps, type PingResult } from "./sheethub";
 
 const deps = (ping: PingResult, exists = true) => {
 	const spawned: string[] = [];
@@ -62,5 +62,9 @@ describe("hubState / path", () => {
 	});
 	test("serve.ts のパスは home から展開", () => {
 		expect(serveScriptPath("/h")).toBe("/h/.claude/skills/sheet-preview/scripts/serve.ts");
+	});
+	test("ハブの Excel 出力先は Manager/exports（環境変数があればそれを優先）", () => {
+		expect(hubEnv("/m", {})["SHEET_PREVIEW_EXPORT_DIR"]).toBe("/m/exports");
+		expect(hubEnv("/m", { SHEET_PREVIEW_EXPORT_DIR: "/o" })["SHEET_PREVIEW_EXPORT_DIR"]).toBe("/o");
 	});
 });

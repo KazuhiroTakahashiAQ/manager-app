@@ -37,7 +37,7 @@ const CLAUDE_PATH =
 for (const old of ["threads.json", "transcripts", "state.json"]) rmSync(join(Utils.paths.userData, old), { recursive: true, force: true });
 
 // sheet-preview のハブ。アプリ起動時に確かめ、いなければ起動する（失敗してもアプリは続ける）
-const hubDeps = defaultHubDeps((m) => console.log(m));
+const hubDeps = defaultHubDeps((m) => console.log(m), MANAGER_DIR);
 void ensureHub(hubDeps);
 
 const vault = new Vault(MANAGER_DIR);

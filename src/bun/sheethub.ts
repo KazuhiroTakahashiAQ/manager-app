@@ -76,13 +76,18 @@ export async function ensureHub(deps: HubDeps): Promise<HubState> {
 	}
 }
 
-export function defaultHubDeps(log: (msg: string) => void): HubDeps {
+/** ハブの Excel 書き出し（ボタン一発）の既定フォルダ: Manager/exports。ハブの環境変数 SHEET_PREVIEW_EXPORT_DIR で渡す */
+export function hubEnv(managerDir: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+	return { ...base, SHEET_PREVIEW_EXPORT_DIR: base["SHEET_PREVIEW_EXPORT_DIR"] || join(managerDir, "exports") };
+}
+
+export function defaultHubDeps(log: (msg: string) => void, managerDir?: string): HubDeps {
 	return {
 		ping: () => pingHub(),
 		scriptExists: existsSync,
 		script: serveScriptPath(),
 		spawn: (script) => {
-			const child = spawn("node", [script], { detached: true, stdio: "ignore" });
+			const child = spawn("node", [script], { detached: true, stdio: "ignore", ...(managerDir ? { env: hubEnv(managerDir) } : {}) });
 			child.on("error", (e) => log(`sheet-preview: node を起動できない ${String(e)}`));
 			child.unref();
 		},
