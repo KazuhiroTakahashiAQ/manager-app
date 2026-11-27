@@ -2066,7 +2066,7 @@ body {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 12px;
-	align-items: start;
+	align-items: stretch; /* 左右のカードは行の高さ（高い方）に揃える */
 	min-width: 0;
 }
 .brow {
@@ -2098,8 +2098,43 @@ body {
 .bresize.on::after {
 	opacity: 0.7;
 }
-.bdrag .bresize {
+.bdrag .bresize,
+.bdrag .bhres {
 	display: none;
+}
+/* 高さを固定した行：行の高さに収め、はみ出す分はカード内でスクロール */
+.brow.bfix {
+	grid-template-rows: minmax(0, 1fr);
+}
+.brow.bfix > section {
+	min-height: 0;
+	overflow: auto;
+}
+.bhres {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: -11px;
+	height: 10px;
+	cursor: ns-resize;
+	z-index: 2;
+	touch-action: none;
+}
+.bhres::after {
+	content: "";
+	position: absolute;
+	left: 12px;
+	right: 12px;
+	top: 4px;
+	height: 2px;
+	border-radius: 1px;
+	background: var(--focus);
+	opacity: 0;
+	transition: opacity 0.15s ease;
+}
+.bhres:hover::after,
+.bhres.on::after {
+	opacity: 0.7;
 }
 .brow > :only-child {
 	grid-column: 1 / -1;

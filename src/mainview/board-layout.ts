@@ -1,6 +1,6 @@
 // ダッシュボードのカードの並び（行 × 最大 2 列のグリッド）。DOM に触れない純関数。
 // Layout は「行の配列（各行はカード ID が 1〜2 枚）」。1 枚だけの行は幅いっぱい（2 列分）、2 枚の行は左右に並ぶ。
-// 保存値は {"v":2,"rows":[[…],[…]],"ratios":{"左ID|右ID":0.6}}（ratios は任意）。旧形式（列の配列 [[左列…],[右列…]]）は読み込み時に行へ変換する。
+// 保存値は {"v":2,"rows":[[…],[…]],"ratios":{"左ID|右ID":0.6},"heights":{"行のID|…":360}}（ratios・heights は任意）。旧形式（列の配列 [[左列…],[右列…]]）は読み込み時に行へ変換する。
 // 壊れた値は既定、未知の ID は捨て、欠けた ID は（既定の順で）行を足して末尾へ補う。
 
 /** 既定の並び（上から）。段階的に増えても、保存値に無い ID は補完される */
@@ -54,10 +54,11 @@ export function parseLayout(raw: string | null | undefined, ids: readonly string
 	return out;
 }
 
-export const serializeLayout = (layout: Layout, ratios: Ratios = {}): string => {
+export const serializeLayout = (layout: Layout, ratios: Ratios = {}, heights: Heights = {}): string => {
 	const rows = normalize(layout);
 	const pr = pruneRatios(ratios, rows);
-	return JSON.stringify(Object.keys(pr).length ? { v: 2, rows, ratios: pr } : { v: 2, rows });
+	const ph = pruneHeights(heights, rows);
+	return JSON.stringify({ v: 2, rows, ...(Object.keys(pr).length ? { ratios: pr } : {}), ...(Object.keys(ph).length ? { heights: ph } : {}) });
 };
 
 /** 置き先。new: 行 at の位置に 1 枚だけの新しい行を作る / join: 行 row（1 枚だけの行）の左か右に入る */
@@ -143,3 +144,33 @@ export function parseRatios(raw: string | null | undefined, layout: Layout): Rat
 
 /** 左カード幅の比を、行の画面座標とポインタ x から求める（行の gap 分を除く） */
 export const ratioFromPointer = (x: number, left: number, width: number, gap = 12): number => clampRatio((x - left - gap / 2) / Math.max(1, width - gap));
+
+// ───────── 行ごとの高さ ─────────
+// 行の高さ（px）。キーは行のカード ID を「|」でつないだもの（1 枚行は ID だけ）。無ければ自動（内容に合わせる）。
+// 狭い幅（1 列）では 1 枚ずつの行になり、キーは ID 単独。保存した並びの行と、1 枚ずつの行のどちらにも当たらないキーは捨てる。
+
+export type Heights = Record<string, number>;
+export const MIN_HEIGHT = 120;
+export const MAX_HEIGHT = 3000;
+export const rowKey = (row: readonly string[]): string => row.join("|");
+export const clampHeight = (h: number): number => Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.round(h)));
+
+/** 並びに存在する行（広い幅の行・1 列に畳んだ行）のキーだけ残す。自動（無指定）は持たない */
+export function pruneHeights(heights: Heights, layout: Layout): Heights {
+	const valid = new Set([...layout.map(rowKey), ...layout.flat()]);
+	const out: Heights = {};
+	for (const [k, v] of Object.entries(heights)) if (valid.has(k) && typeof v === "number" && Number.isFinite(v)) out[k] = clampHeight(v);
+	return out;
+}
+
+/** 保存値 → 高さ。無い・壊れていれば空（＝全部自動） */
+export function parseHeights(raw: string | null | undefined, layout: Layout): Heights {
+	try {
+		const v = raw ? (JSON.parse(raw) as { heights?: unknown }) : null;
+		const h = v && typeof v === "object" && !Array.isArray(v) ? v.heights : null;
+		if (!h || typeof h !== "object" || Array.isArray(h)) return {};
+		return pruneHeights(h as Heights, layout);
+	} catch {
+		return {};
+	}
+}

@@ -11,8 +11,8 @@ import { nextMode } from "./mode-cycle";
 import { PeopleTab } from "./people-tab";
 import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
 import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
-import { collapseTo1, parseLayout, parseRatios, pruneRatios, ratioOf, serializeLayout, type Ratios } from "./board-layout";
-import { handleHtml, initBoardResize, rowTemplate } from "./board-resize";
+import { collapseTo1, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
+import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
 import { IDEAS_LABEL, IDEAS_TAB } from "./ideas-view";
 import { IdeasTab } from "./ideas-tab";
@@ -184,6 +184,8 @@ function byDue(a: Item, b: Item) {
 const NARROW_PX = 900;
 let boardLayout = parseLayout(load("boardLayout"));
 let boardRatios: Ratios = parseRatios(load("boardLayout"), boardLayout);
+let boardHeights: Heights = parseHeights(load("boardLayout"), boardLayout);
+const saveBoard = () => store("boardLayout", serializeLayout(boardLayout, boardRatios, boardHeights));
 let boardNarrow = false;
 let boardDragging = false;
 let boardRenderPending = false;
@@ -193,8 +195,9 @@ initBoardDnd({
 	enabled: () => !boardNarrow,
 	commit: (next) => {
 		boardLayout = next;
-		boardRatios = pruneRatios(boardRatios, next); // 組み合わせが変わった行の比は捨てる
-		store("boardLayout", serializeLayout(next, boardRatios));
+		boardRatios = pruneRatios(boardRatios, next); // 組み合わせが変わった行の比・高さは捨てる
+		boardHeights = pruneHeights(boardHeights, next);
+		saveBoard();
 	},
 	onState: (d) => {
 		boardDragging = d;
@@ -206,7 +209,14 @@ initBoardResize({
 	enabled: () => !boardNarrow,
 	commit: (key, ratio) => {
 		boardRatios = pruneRatios({ ...boardRatios, [key]: ratio }, boardLayout);
-		store("boardLayout", serializeLayout(boardLayout, boardRatios));
+		saveBoard();
+	},
+	commitHeight: (key, height) => {
+		const next = { ...boardHeights };
+		if (height === null) delete next[key];
+		else next[key] = height;
+		boardHeights = pruneHeights(next, boardLayout);
+		saveBoard();
 	},
 	onState: (d) => {
 		boardDragging = d;
@@ -243,7 +253,9 @@ function renderBoard() {
 	boardEl.innerHTML = `<div class="bcols">${rows.map((r) => {
 		const two = r.length === 2 && !boardNarrow;
 		const ratio = ratioOf(r, boardRatios);
-		return `<div class="brow n${r.length}"${two ? ` style="grid-template-columns:${rowTemplate(ratio)}"` : ""}>${r.map((id) => cards[id] ?? "").join("")}${two ? handleHtml(r, ratio) : ""}</div>`;
+		const h = boardHeights[rowKey(r)];
+		const st = [two ? `grid-template-columns:${rowTemplate(ratio)}` : "", h ? `height:${h}px` : ""].filter(Boolean).join(";");
+		return `<div class="brow n${r.length}${h ? " bfix" : ""}"${st ? ` style="${st}"` : ""}>${r.map((id) => cards[id] ?? "").join("")}${two ? handleHtml(r, ratio) : ""}${heightHandleHtml(r)}</div>`;
 	}).join("")}</div>`;
 	ideasTab.setData(s.ideas, s.tasks);
 	peopleTab.setData(s.people, s.projects, s.orgs);

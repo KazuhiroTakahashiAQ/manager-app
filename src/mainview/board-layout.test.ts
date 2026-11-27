@@ -124,3 +124,32 @@ describe("ratios", () => {
 		expect(ratioFromPointer(999, 0, 212)).toBe(1 - MIN_RATIO);
 	});
 });
+
+import { clampHeight, MIN_HEIGHT, parseHeights, pruneHeights, rowKey } from "./board-layout";
+
+describe("heights", () => {
+	const rows = [["a", "b"], ["c"]];
+	test("heights なしの既存保存値は読める（全部自動）", () => {
+		expect(parseHeights('{"v":2,"rows":[["a","b"]]}', rows)).toEqual({});
+		expect(parseHeights('[["a"]]', rows)).toEqual({});
+		expect(parseHeights("{", rows)).toEqual({});
+	});
+	test("serialize と往復できる。ratios と併存できる", () => {
+		const s = serializeLayout(rows, { "a|b": 0.7 }, { "a|b": 300, c: 200 });
+		expect(JSON.parse(s)).toEqual({ v: 2, rows, ratios: { "a|b": 0.7 }, heights: { "a|b": 300, c: 200 } });
+		expect(parseHeights(s, rows)).toEqual({ "a|b": 300, c: 200 });
+		expect(parseRatios(s, rows)).toEqual({ "a|b": 0.7 });
+		expect(JSON.parse(serializeLayout(rows))).toEqual({ v: 2, rows });
+	});
+	test("最小高さに丸める。壊れた値は捨てる", () => {
+		expect(clampHeight(10)).toBe(MIN_HEIGHT);
+		expect(parseHeights('{"v":2,"rows":[],"heights":{"c":5,"a|b":"x"}}', rows)).toEqual({ c: MIN_HEIGHT });
+	});
+	test("組み合わせが変わった行の高さは捨てる。1 列に畳んだ行（ID 単独）は残る", () => {
+		expect(rowKey(["a", "b"])).toBe("a|b");
+		expect(pruneHeights({ "a|b": 300 }, [["a"], ["b"]])).toEqual({});
+		expect(pruneHeights({ "a|b": 300 }, [["a", "c"], ["b"]])).toEqual({});
+		expect(pruneHeights({ "a|b": 300 }, [["c"], ["a", "b"]])).toEqual({ "a|b": 300 });
+		expect(pruneHeights({ a: 250, zzz: 250 }, rows)).toEqual({ a: 250 });
+	});
+});

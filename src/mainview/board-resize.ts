@@ -1,7 +1,7 @@
 // 2 枚の行の左右の幅比をドラッグで変える（行の真ん中の縦ハンドル）。ダブルクリックで 50:50。
 // 比のモデルは board-layout.ts（pairKey / ratioFromPointer）。ここは DOM の操作だけ。離したときだけ commit する。
 
-import { pairKey, ratioFromPointer } from "./board-layout";
+import { clampHeight, pairKey, ratioFromPointer, rowKey } from "./board-layout";
 
 type Opts = {
 	root: HTMLElement;
@@ -10,6 +10,8 @@ type Opts = {
 	commit: (key: string, ratio: number) => void;
 	/** つかんでいる間は true（盤面の描き直しを止める） */
 	onState: (dragging: boolean) => void;
+	/** 行の高さ。px、null は自動に戻す。1 列でも有効 */
+	commitHeight: (key: string, height: number | null) => void;
 };
 
 export const rowTemplate = (r: number): string => `minmax(0, ${r}fr) minmax(0, ${1 - r}fr)`;
@@ -19,14 +21,23 @@ export const handleLeft = (r: number): string => `calc((100% - 12px) * ${r} + 6p
 export const handleHtml = (row: readonly string[], r: number): string =>
 	`<div class="bresize" data-bresize="${pairKey(row)}" style="left:${handleLeft(r)}" title="ドラッグで左右の幅を調整（ダブルクリックで 50:50）"></div>`;
 
+/** 行の下端のハンドル（行の高さ。行の外＝行間の隙間に置く） */
+export const heightHandleHtml = (row: readonly string[]): string =>
+	`<div class="bhres" data-bhres="${rowKey(row)}" title="ドラッグで高さを調整（ダブルクリックで自動）"></div>`;
+
 export function initBoardResize(o: Opts) {
 	o.root.addEventListener("dblclick", (e) => {
+		const hh = (e.target as HTMLElement).closest<HTMLElement>("[data-bhres]");
+		if (hh) return void o.commitHeight(hh.dataset["bhres"]!, null);
 		const h = (e.target as HTMLElement).closest<HTMLElement>("[data-bresize]");
 		if (!h || !o.enabled()) return;
 		o.commit(h.dataset["bresize"]!, 0.5);
 	});
 	o.root.addEventListener("pointerdown", (e) => {
-		if (e.button !== 0 || !o.enabled()) return;
+		if (e.button !== 0) return;
+		const hh = (e.target as HTMLElement).closest<HTMLElement>("[data-bhres]");
+		if (hh?.parentElement) return heightDrag(e, hh, hh.parentElement);
+		if (!o.enabled()) return;
 		const h = (e.target as HTMLElement).closest<HTMLElement>("[data-bresize]");
 		const row = h?.parentElement;
 		if (!h || !row) return;
@@ -58,4 +69,35 @@ export function initBoardResize(o: Opts) {
 		window.addEventListener("pointerup", up);
 		window.addEventListener("pointercancel", cancel);
 	});
+
+	function heightDrag(e: PointerEvent, h: HTMLElement, row: HTMLElement) {
+		e.preventDefault();
+		e.stopPropagation();
+		const key = h.dataset["bhres"]!;
+		const y0 = e.clientY;
+		const h0 = row.getBoundingClientRect().height;
+		let height = 0;
+		let moved = false;
+		o.onState(true);
+		h.classList.add("on");
+		const move = (ev: PointerEvent) => {
+			height = clampHeight(h0 + ev.clientY - y0);
+			moved = true;
+			row.classList.add("bfix");
+			row.style.height = `${height}px`;
+		};
+		const end = (apply: boolean) => {
+			window.removeEventListener("pointermove", move);
+			window.removeEventListener("pointerup", up);
+			window.removeEventListener("pointercancel", cancel);
+			h.classList.remove("on");
+			if (apply && moved) o.commitHeight(key, height);
+			o.onState(false);
+		};
+		const up = () => end(true);
+		const cancel = () => end(false);
+		window.addEventListener("pointermove", move);
+		window.addEventListener("pointerup", up);
+		window.addEventListener("pointercancel", cancel);
+	}
 }
