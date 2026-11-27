@@ -88,3 +88,39 @@ describe("normalize / collapseTo1", () => {
 	test("空の行を除く", () => expect(normalize([[], ["a"]])).toEqual([["a"]]));
 	test("狭い幅は左 → 右の順に 1 枚 1 行", () => expect(collapseTo1([["a", "c"], ["b"]])).toEqual([["a"], ["c"], ["b"]]));
 });
+
+import { clampRatio, MIN_RATIO, parseRatios, pruneRatios, ratioFromPointer, ratioOf } from "./board-layout";
+
+describe("ratios", () => {
+	const rows = [["a", "b"], ["c"], ["d"]];
+	test("ratios なしの既存保存値は読める（全部 50:50）", () => {
+		expect(parseRatios('{"v":2,"rows":[["a","b"]]}', rows)).toEqual({});
+		expect(parseRatios('[["a"],["b"]]', rows)).toEqual({});
+		expect(parseRatios("{", rows)).toEqual({});
+		expect(ratioOf(["a", "b"], {})).toBe(0.5);
+		expect(ratioOf(["c"], {})).toBe(1);
+	});
+	test("serialize と往復できる。50:50 は保存しない", () => {
+		const s = serializeLayout(rows, { "a|b": 0.7 });
+		expect(JSON.parse(s)).toEqual({ v: 2, rows, ratios: { "a|b": 0.7 } });
+		expect(parseRatios(s, rows)).toEqual({ "a|b": 0.7 });
+		expect(serializeLayout(rows, { "a|b": 0.5 })).toBe(serializeLayout(rows));
+	});
+	test("最小幅に丸める。壊れた値は捨てる", () => {
+		expect(clampRatio(0.01)).toBe(MIN_RATIO);
+		expect(clampRatio(0.99)).toBe(1 - MIN_RATIO);
+		expect(parseRatios('{"v":2,"rows":[],"ratios":{"a|b":0.01,"c|d":"x"}}', [["a", "b"], ["c", "d"]])).toEqual({ "a|b": MIN_RATIO });
+	});
+	test("組み合わせが変わった行・2 枚でなくなった行の比は捨てる", () => {
+		expect(pruneRatios({ "a|b": 0.7 }, [["a"], ["b"]])).toEqual({});
+		expect(pruneRatios({ "a|b": 0.7 }, [["a", "c"], ["b"]])).toEqual({});
+		expect(pruneRatios({ "a|b": 0.7 }, [["c"], ["a", "b"]])).toEqual({ "a|b": 0.7 });
+		const moved = moveCard(rows, "c", { kind: "join", row: 1, side: "right" });
+		expect(pruneRatios({ "a|b": 0.7 }, moved)).toEqual({ "a|b": 0.7 });
+	});
+	test("ポインタ位置から比を求める（gap 12 を除く）", () => {
+		expect(ratioFromPointer(106, 0, 212)).toBeCloseTo(0.5);
+		expect(ratioFromPointer(0, 0, 212)).toBe(MIN_RATIO);
+		expect(ratioFromPointer(999, 0, 212)).toBe(1 - MIN_RATIO);
+	});
+});

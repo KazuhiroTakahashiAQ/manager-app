@@ -11,7 +11,8 @@ import { nextMode } from "./mode-cycle";
 import { PeopleTab } from "./people-tab";
 import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
 import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
-import { collapseTo1, parseLayout, serializeLayout } from "./board-layout";
+import { collapseTo1, parseLayout, parseRatios, pruneRatios, ratioOf, serializeLayout, type Ratios } from "./board-layout";
+import { handleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
 import { IDEAS_LABEL, IDEAS_TAB } from "./ideas-view";
 import { IdeasTab } from "./ideas-tab";
@@ -182,6 +183,7 @@ function byDue(a: Item, b: Item) {
 /** カードの並び（行 × 最大 2 列のグリッド。localStorage の boardLayout。つかんで動かすのは board-dnd.ts） */
 const NARROW_PX = 900;
 let boardLayout = parseLayout(load("boardLayout"));
+let boardRatios: Ratios = parseRatios(load("boardLayout"), boardLayout);
 let boardNarrow = false;
 let boardDragging = false;
 let boardRenderPending = false;
@@ -191,11 +193,24 @@ initBoardDnd({
 	enabled: () => !boardNarrow,
 	commit: (next) => {
 		boardLayout = next;
-		store("boardLayout", serializeLayout(next));
+		boardRatios = pruneRatios(boardRatios, next); // 組み合わせが変わった行の比は捨てる
+		store("boardLayout", serializeLayout(next, boardRatios));
 	},
 	onState: (d) => {
 		boardDragging = d;
 		if (!d) renderBoard(); // 離した・取り消した直後は、保存した並びで必ず描き直す
+	},
+});
+initBoardResize({
+	root: boardEl,
+	enabled: () => !boardNarrow,
+	commit: (key, ratio) => {
+		boardRatios = pruneRatios({ ...boardRatios, [key]: ratio }, boardLayout);
+		store("boardLayout", serializeLayout(boardLayout, boardRatios));
+	},
+	onState: (d) => {
+		boardDragging = d;
+		if (!d) renderBoard();
 	},
 });
 // 幅が 900px を境に変わったら、1 列表示 ⇄ 保存した列に切り替える
@@ -225,7 +240,11 @@ function renderBoard() {
 	const cards: Record<string, string> = { selfmgr: selfHtml(s), gantt: ganttHtml(s), brief: low.brief, runs: runsHtml(s), running: low.running, agents: agentsHtml(s) };
 	boardNarrow = boardEl.clientWidth > 0 && boardEl.clientWidth < NARROW_PX;
 	const rows = boardNarrow ? collapseTo1(boardLayout) : boardLayout;
-	boardEl.innerHTML = `<div class="bcols">${rows.map((r) => `<div class="brow n${r.length}">${r.map((id) => cards[id] ?? "").join("")}</div>`).join("")}</div>`;
+	boardEl.innerHTML = `<div class="bcols">${rows.map((r) => {
+		const two = r.length === 2 && !boardNarrow;
+		const ratio = ratioOf(r, boardRatios);
+		return `<div class="brow n${r.length}"${two ? ` style="grid-template-columns:${rowTemplate(ratio)}"` : ""}>${r.map((id) => cards[id] ?? "").join("")}${two ? handleHtml(r, ratio) : ""}</div>`;
+	}).join("")}</div>`;
 	ideasTab.setData(s.ideas, s.tasks);
 	peopleTab.setData(s.people, s.projects, s.orgs);
 	drawProgressLine();

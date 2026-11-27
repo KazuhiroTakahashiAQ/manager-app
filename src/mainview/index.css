@@ -2069,6 +2069,38 @@ body {
 	align-items: start;
 	min-width: 0;
 }
+.brow {
+	position: relative;
+}
+.bresize {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 12px;
+	transform: translateX(-50%);
+	cursor: col-resize;
+	z-index: 2;
+	touch-action: none;
+}
+.bresize::after {
+	content: "";
+	position: absolute;
+	left: 5px;
+	top: 12px;
+	bottom: 12px;
+	width: 2px;
+	border-radius: 1px;
+	background: var(--focus);
+	opacity: 0;
+	transition: opacity 0.15s ease;
+}
+.bresize:hover::after,
+.bresize.on::after {
+	opacity: 0.7;
+}
+.bdrag .bresize {
+	display: none;
+}
 .brow > :only-child {
 	grid-column: 1 / -1;
 }

@@ -1,6 +1,6 @@
 // ダッシュボードのカードの並び（行 × 最大 2 列のグリッド）。DOM に触れない純関数。
 // Layout は「行の配列（各行はカード ID が 1〜2 枚）」。1 枚だけの行は幅いっぱい（2 列分）、2 枚の行は左右に並ぶ。
-// 保存値は {"v":2,"rows":[[…],[…]]}。旧形式（列の配列 [[左列…],[右列…]]）は読み込み時に行へ変換する。
+// 保存値は {"v":2,"rows":[[…],[…]],"ratios":{"左ID|右ID":0.6}}（ratios は任意）。旧形式（列の配列 [[左列…],[右列…]]）は読み込み時に行へ変換する。
 // 壊れた値は既定、未知の ID は捨て、欠けた ID は（既定の順で）行を足して末尾へ補う。
 
 /** 既定の並び（上から）。段階的に増えても、保存値に無い ID は補完される */
@@ -54,7 +54,11 @@ export function parseLayout(raw: string | null | undefined, ids: readonly string
 	return out;
 }
 
-export const serializeLayout = (layout: Layout): string => JSON.stringify({ v: 2, rows: normalize(layout) });
+export const serializeLayout = (layout: Layout, ratios: Ratios = {}): string => {
+	const rows = normalize(layout);
+	const pr = pruneRatios(ratios, rows);
+	return JSON.stringify(Object.keys(pr).length ? { v: 2, rows, ratios: pr } : { v: 2, rows });
+};
 
 /** 置き先。new: 行 at の位置に 1 枚だけの新しい行を作る / join: 行 row（1 枚だけの行）の左か右に入る */
 export type Drop = { kind: "new"; at: number } | { kind: "join"; row: number; side: "left" | "right" };
@@ -99,3 +103,43 @@ export function pickDrop(rows: readonly RowBox[], x: number, y: number): Drop {
 
 /** 狭い幅では 1 列に畳む（行の左 → 右の順に 1 枚ずつ） */
 export const collapseTo1 = (layout: Layout): Layout => layout.flat().map((id) => [id]);
+
+// ───────── 行ごとの左右の幅比 ─────────
+// 比は「左カードの幅 ÷ 行の幅」。2 枚の行だけが持ち、キーは「左ID|右ID」。
+// D&D で組み合わせが変わった行（2 枚でなくなった・別の相手になった）の比は捨てられ、新しく 2 枚になった行は 50:50 から始まる。
+
+export type Ratios = Record<string, number>;
+export const MIN_RATIO = 0.25;
+export const pairKey = (row: readonly string[]): string => `${row[0]}|${row[1]}`;
+export const clampRatio = (r: number): number => Math.max(MIN_RATIO, Math.min(1 - MIN_RATIO, r));
+
+/** 行の左右の比（無ければ 0.5）。2 枚でない行は 1 */
+export const ratioOf = (row: readonly string[], ratios: Ratios): number => (row.length === 2 ? clampRatio(ratios[pairKey(row)] ?? 0.5) : 1);
+
+/** 今の並びに存在する 2 枚行の組だけ残す。0.5 は持たない */
+export function pruneRatios(ratios: Ratios, layout: Layout): Ratios {
+	const out: Ratios = {};
+	for (const r of layout) {
+		if (r.length !== 2) continue;
+		const v = ratios[pairKey(r)];
+		if (typeof v === "number" && Number.isFinite(v) && Math.abs(clampRatio(v) - 0.5) > 1e-6) out[pairKey(r)] = clampRatio(v);
+	}
+	return out;
+}
+
+/** 保存値 → 比。ratios が無い・壊れていれば空（＝全部 50:50）。layout は parseLayout の結果 */
+export function parseRatios(raw: string | null | undefined, layout: Layout): Ratios {
+	try {
+		const v = raw ? (JSON.parse(raw) as { ratios?: unknown }) : null;
+		const r = v && typeof v === "object" && !Array.isArray(v) ? v.ratios : null;
+		if (!r || typeof r !== "object" || Array.isArray(r)) return {};
+		const clean: Ratios = {};
+		for (const [k, x] of Object.entries(r as Record<string, unknown>)) if (typeof x === "number" && Number.isFinite(x)) clean[k] = x;
+		return pruneRatios(clean, layout);
+	} catch {
+		return {};
+	}
+}
+
+/** 左カード幅の比を、行の画面座標とポインタ x から求める（行の gap 分を除く） */
+export const ratioFromPointer = (x: number, left: number, width: number, gap = 12): number => clampRatio((x - left - gap / 2) / Math.max(1, width - gap));
