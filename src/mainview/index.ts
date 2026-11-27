@@ -14,6 +14,7 @@ import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
 import { collapseTo1, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
+import { buildRunBars, parseVis, RUN_CATS, runColor, serializeVis, visibleBars, type RunCat, type RunsVis } from "./timeline-runs";
 import { IDEAS_LABEL, IDEAS_TAB } from "./ideas-view";
 import { IdeasTab } from "./ideas-tab";
 import { childLabel, clampNameW, NAME_W_KEY, parseNameW } from "./wbs-name";
@@ -825,6 +826,18 @@ setInterval(() => {
 	line.querySelector("span")!.textContent = hm(d);
 }, 60_000);
 
+/** タイムライン内の実行状況の表示設定（全体のチェックと、カテゴリごとのチェック。localStorage の timelineRuns） */
+let runsVis: RunsVis = parseVis(load("timelineRuns"));
+boardEl.addEventListener("change", (e) => {
+	const el = e.target as HTMLInputElement;
+	const k = el.dataset["runsvis"];
+	if (!k) return;
+	if (k === "all") runsVis = { ...runsVis, show: el.checked };
+	else runsVis = { ...runsVis, hidden: el.checked ? runsVis.hidden.filter((x) => x !== k) : [...new Set([...runsVis.hidden, k as RunCat])] };
+	store("timelineRuns", serializeVis(runsVis));
+	renderBoard();
+});
+
 function timelineHtml(s: VaultState): string {
 	// 案件名はタスクの project から拾う（社内は除く）
 	const projects = [...new Set(s.tasks.map((t) => fm(t, "project")).filter((p) => p && p !== "社内"))];
@@ -837,8 +850,11 @@ function timelineHtml(s: VaultState): string {
 	const nowD = new Date();
 	const nowMin0 = nowD.getHours() * 60 + nowD.getMinutes();
 	const isToday = plan.date === s.today;
-	const startH = Math.min(9, ...evs.map((e) => Math.floor(e.a / 60)), ...(isToday ? [Math.floor(nowMin0 / 60)] : []));
-	const endH = Math.max(21, ...evs.map((e) => Math.ceil(e.b / 60)), ...(isToday ? [Math.floor(nowMin0 / 60) + 1] : []));
+	// 実行状況（活動の区間と worker の稼働）。今日の分だけ
+	const allBars = isToday ? buildRunBars(s.activities, workers, new Date(`${s.today}T00:00`), Date.now(), ACT_LABEL) : [];
+	const bars = visibleBars(allBars, runsVis);
+	const startH = Math.min(9, ...evs.map((e) => Math.floor(e.a / 60)), ...bars.map((b) => Math.floor(b.a / 60)), ...(isToday ? [Math.floor(nowMin0 / 60)] : []));
+	const endH = Math.max(21, ...evs.map((e) => Math.ceil(e.b / 60)), ...bars.map((b) => Math.ceil(b.b / 60)), ...(isToday ? [Math.floor(nowMin0 / 60) + 1] : []));
 	// 重なりは横に並べる
 	const lanes: number[] = [];
 	const placed = evs.map((e) => {
@@ -854,9 +870,23 @@ function timelineHtml(s: VaultState): string {
 	const nowMin = now.getHours() * 60 + now.getMinutes();
 	const showNow = isToday && nowMin >= startH * 60 && nowMin <= endH * 60;
 	const y = (min: number) => ((min - startH * 60) / 60) * HOUR_PX;
+	const barLanes = bars.length ? Math.max(...bars.map((b) => b.lane)) + 1 : 1;
+	const runsHtmlBars = bars.length
+		? `<div class="rns">${bars
+				.map(
+					(b) =>
+						`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${y(b.a)}px;height:${Math.max(y(b.b) - y(b.a) - 2, 14)}px;left:${(b.lane / barLanes) * 100}%;width:${100 / barLanes}%" title="${esc(b.title)}">${esc(b.text)}</div>`,
+				)
+				.join("")}</div>`
+		: "";
+	const runsLegend = allBars.length
+		? `<div class="legend runs-legend"><label><input type="checkbox" data-runsvis="all"${runsVis.show ? " checked" : ""}> 実行状況</label>${RUN_CATS.filter((k) => allBars.some((b) => b.cat === k.key))
+				.map((k) => `<label style="--h:${runColor(k.key)}"><input type="checkbox" data-runsvis="${k.key}"${runsVis.hidden.includes(k.key) ? "" : " checked"}${runsVis.show ? "" : " disabled"}><i></i>${k.label}</label>`)
+				.join("")}</div>`
+		: "";
 	return `<div class="timeline">
 		${plan.allDay.length ? `<div class="allday">${plan.allDay.map((a) => `<span>${esc(a)}</span>`).join("")}</div>` : ""}
-		<div class="tl" data-start="${startH}" data-end="${endH}" data-today="${isToday ? 1 : 0}" style="height:${(endH - startH) * HOUR_PX}px">
+		<div class="tl${bars.length ? " has-runs" : ""}" data-start="${startH}" data-end="${endH}" data-today="${isToday ? 1 : 0}" style="height:${(endH - startH) * HOUR_PX}px">
 			${hours.map((h) => `<div class="hr" style="top:${(h - startH) * HOUR_PX}px"><span>${h}:00</span></div>`).join("")}
 			<div class="evs">
 				${placed
@@ -870,6 +900,7 @@ function timelineHtml(s: VaultState): string {
 					.join("")}
 				${showNow ? `<div class="now" style="top:${y(nowMin)}px"><span>${hm(now)}</span></div>` : ""}
 			</div>
+			${runsHtmlBars}
 		</div>
 		${
 			plan.events.length
@@ -878,6 +909,7 @@ function timelineHtml(s: VaultState): string {
 						.join("")}<span class="pending">未回答</span></div>`
 				: '<p class="none">予定なし（calendar/upcoming.md）</p>'
 		}
+		${runsLegend}
 	</div>`;
 }
 

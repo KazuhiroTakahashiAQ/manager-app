@@ -1156,6 +1156,48 @@ button.gtw:hover {
 	position: absolute;
 	inset: 0 0 0 4px;
 }
+/* 実行状況（活動の区間・worker）は右側のレーンに。色は timeline-runs.ts の oklch（--h） */
+.tl.has-runs .evs {
+	right: 38%;
+}
+.tl .rns {
+	position: absolute;
+	inset: 0 0 0 62%;
+}
+.rn {
+	position: absolute;
+	box-sizing: border-box;
+	padding: 1px 6px;
+	border-left: 4px solid var(--h);
+	background: color-mix(in oklch, var(--h) 28%, var(--paper-2));
+	border-radius: 2px 4px 4px 2px;
+	font-size: 11px;
+	line-height: 1.35;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: var(--ink);
+	box-shadow: 0 0 0 1px var(--paper);
+}
+/* 作業中は現在時刻まで伸びる。縁を光らせて区別 */
+.rn.live {
+	background: color-mix(in oklch, var(--h) 45%, var(--paper-2));
+	box-shadow: 0 0 0 1px var(--h);
+}
+.runs-legend label {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	cursor: pointer;
+}
+.runs-legend label i {
+	display: inline-block;
+	width: 10px;
+	height: 10px;
+	border-radius: 2px;
+	background: color-mix(in oklch, var(--h) 28%, var(--paper-2));
+	border-left: 3px solid var(--h);
+}
 /* 予定の種類ごとの色。タイムラインはブリーフの主役なので、ここだけ色を使う */
 :root {
 	--ev-pj: #2f6fd0; /* 案件 */
