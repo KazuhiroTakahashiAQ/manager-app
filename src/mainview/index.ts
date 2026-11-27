@@ -179,7 +179,7 @@ function byDue(a: Item, b: Item) {
 
 // ───────── 盤面 ─────────
 
-/** カードの並び（最大 2 列。localStorage の boardLayout。つかんで動かすのは board-dnd.ts） */
+/** カードの並び（行 × 最大 2 列のグリッド。localStorage の boardLayout。つかんで動かすのは board-dnd.ts） */
 const NARROW_PX = 900;
 let boardLayout = parseLayout(load("boardLayout"));
 let boardNarrow = false;
@@ -195,7 +195,7 @@ initBoardDnd({
 	},
 	onState: (d) => {
 		boardDragging = d;
-		if (!d && boardRenderPending) renderBoard();
+		if (!d) renderBoard(); // 離した・取り消した直後は、保存した並びで必ず描き直す
 	},
 });
 // 幅が 900px を境に変わったら、1 列表示 ⇄ 保存した列に切り替える
@@ -224,8 +224,8 @@ function renderBoard() {
 	const low = lowerHtml(s);
 	const cards: Record<string, string> = { selfmgr: selfHtml(s), gantt: ganttHtml(s), brief: low.brief, runs: runsHtml(s), running: low.running, agents: agentsHtml(s) };
 	boardNarrow = boardEl.clientWidth > 0 && boardEl.clientWidth < NARROW_PX;
-	const cols = boardNarrow ? collapseTo1(boardLayout) : boardLayout;
-	boardEl.innerHTML = `<div class="bcols n${cols.length}">${cols.map((c, i) => `<div class="bcol" data-col="${i}">${c.map((id) => cards[id] ?? "").join("")}</div>`).join("")}</div>`;
+	const rows = boardNarrow ? collapseTo1(boardLayout) : boardLayout;
+	boardEl.innerHTML = `<div class="bcols">${rows.map((r) => `<div class="brow n${r.length}">${r.map((id) => cards[id] ?? "").join("")}</div>`).join("")}</div>`;
 	ideasTab.setData(s.ideas, s.tasks);
 	peopleTab.setData(s.people, s.projects, s.orgs);
 	drawProgressLine();

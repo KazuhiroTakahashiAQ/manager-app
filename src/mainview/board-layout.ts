@@ -1,19 +1,30 @@
-// ダッシュボードのカードの並び（最大 2 列）。DOM に触れない純関数。
-// 保存値は JSON の「列の配列（各列はカード ID の配列）」。壊れた値は既定、未知の ID は捨て、欠けた ID は補う。
+// ダッシュボードのカードの並び（行 × 最大 2 列のグリッド）。DOM に触れない純関数。
+// Layout は「行の配列（各行はカード ID が 1〜2 枚）」。1 枚だけの行は幅いっぱい（2 列分）、2 枚の行は左右に並ぶ。
+// 保存値は {"v":2,"rows":[[…],[…]]}。旧形式（列の配列 [[左列…],[右列…]]）は読み込み時に行へ変換する。
+// 壊れた値は既定、未知の ID は捨て、欠けた ID は（既定の順で）行を足して末尾へ補う。
 
 /** 既定の並び（上から）。段階的に増えても、保存値に無い ID は補完される */
 export const CARD_IDS = ["selfmgr", "gantt", "brief", "runs", "running", "agents"] as const;
 export const MAX_COLS = 2;
 export type Layout = string[][];
 
-export const defaultLayout = (ids: readonly string[] = CARD_IDS): Layout => [[...ids]];
+/** 既定は 1 枚ずつ 1 行（幅いっぱい）で縦に並ぶ */
+export const defaultLayout = (ids: readonly string[] = CARD_IDS): Layout => ids.map((id) => [id]);
 
-/** 空の列を除き、列は最大 MAX_COLS。1 列も無ければ空配列（呼び出し側が既定にする） */
+/** 空の行を除き、1 行は最大 MAX_COLS 枚（超えた分は次の行へ送る） */
 export function normalize(layout: Layout): Layout {
-	return layout.filter((c) => c.length > 0).slice(0, MAX_COLS);
+	const out: Layout = [];
+	for (const r of layout) for (let i = 0; i < r.length; i += MAX_COLS) out.push(r.slice(i, i + MAX_COLS));
+	return out;
 }
 
-/** 保存値 → 並び。未知・重複は捨て、欠けた ID は（既定の順で）左列の末尾に足す */
+/** 旧形式（列ごと）→ 行。i 番目どうしを同じ行に組む（[[a,b,c],[d]] → [a,d] [b] [c]） */
+export function colsToRows(cols: Layout): Layout {
+	const n = Math.max(0, ...cols.map((c) => c.length));
+	return Array.from({ length: n }, (_, i) => cols.map((c) => c[i]).filter((x): x is string => x !== undefined));
+}
+
+/** 保存値 → 並び。未知・重複は捨て、欠けた ID は 1 枚 1 行で末尾に足す */
 export function parseLayout(raw: string | null | undefined, ids: readonly string[] = CARD_IDS): Layout {
 	let v: unknown;
 	try {
@@ -21,37 +32,70 @@ export function parseLayout(raw: string | null | undefined, ids: readonly string
 	} catch {
 		return defaultLayout(ids);
 	}
-	if (!Array.isArray(v) || v.length === 0 || v.length > MAX_COLS || !v.every((c) => Array.isArray(c))) return defaultLayout(ids);
+	let rows: unknown[];
+	const isArr2 = (x: unknown): x is unknown[][] => Array.isArray(x) && x.length > 0 && x.every((c) => Array.isArray(c));
+	if (v && typeof v === "object" && !Array.isArray(v) && (v as { v?: unknown }).v === 2 && isArr2((v as { rows?: unknown }).rows)) {
+		rows = (v as { rows: unknown[][] }).rows;
+	} else if (isArr2(v) && v.length <= MAX_COLS) {
+		rows = colsToRows(v as Layout); // 旧形式
+	} else return defaultLayout(ids);
 	const known = new Set(ids);
 	const seen = new Set<string>();
-	const cols: Layout = (v as unknown[][]).map((c) =>
-		c.filter((id): id is string => {
+	const cleaned: Layout = (rows as unknown[][]).map((r) =>
+		r.filter((id): id is string => {
 			if (typeof id !== "string" || !known.has(id) || seen.has(id)) return false;
 			seen.add(id);
 			return true;
 		}),
 	);
-	const out = normalize(cols);
+	const out = normalize(cleaned);
 	if (out.length === 0) return defaultLayout(ids);
-	out[0]!.push(...ids.filter((id) => !seen.has(id)));
+	out.push(...ids.filter((id) => !seen.has(id)).map((id) => [id]));
 	return out;
 }
 
-export const serializeLayout = (layout: Layout): string => JSON.stringify(normalize(layout));
+export const serializeLayout = (layout: Layout): string => JSON.stringify({ v: 2, rows: normalize(layout) });
+
+/** 置き先。new: 行 at の位置に 1 枚だけの新しい行を作る / join: 行 row（1 枚だけの行）の左か右に入る */
+export type Drop = { kind: "new"; at: number } | { kind: "join"; row: number; side: "left" | "right" };
 
 /**
- * カード id を toCol 列の toIndex 番目へ動かす（toIndex は動かすカードを除いた列の中での位置。範囲外は端に丸める）。
- * toCol が列の数と同じなら新しい列を作る（最大 MAX_COLS）。空になった列は消える。元の配列は変えない。
+ * カード id を置き先へ動かす。行の番号は「動かすカードを除いた並び（空の行は詰める）」での番号。
+ * join 先がすでに 2 枚なら、その下に新しい行を作る。範囲外は端へ。空になった行は消える。元の配列は変えない。
  */
-export function moveCard(layout: Layout, id: string, toCol: number, toIndex: number): Layout {
-	const cols = layout.map((c) => c.filter((x) => x !== id));
-	if (!layout.some((c) => c.includes(id))) return layout.map((c) => [...c]);
-	const col = Math.max(0, Math.min(toCol, cols.length, MAX_COLS - 1));
-	if (col === cols.length) cols.push([]);
-	const at = Math.max(0, Math.min(toIndex, cols[col]!.length));
-	cols[col]!.splice(at, 0, id);
-	return normalize(cols);
+export function moveCard(layout: Layout, id: string, to: Drop): Layout {
+	if (!layout.some((r) => r.includes(id))) return layout.map((r) => [...r]);
+	const rows = layout.map((r) => r.filter((x) => x !== id)).filter((r) => r.length > 0);
+	if (to.kind === "join" && rows[to.row] && rows[to.row]!.length < MAX_COLS) {
+		if (to.side === "left") rows[to.row]!.unshift(id);
+		else rows[to.row]!.push(id);
+	} else {
+		const at = to.kind === "join" ? Math.min(to.row + 1, rows.length) : Math.max(0, Math.min(to.at, rows.length));
+		rows.splice(at, 0, [id]);
+	}
+	return normalize(rows);
 }
 
-/** 狭い幅では 1 列に畳む（左列 → 右列の順） */
-export const collapseTo1 = (layout: Layout): Layout => [layout.flat()];
+/** 行の位置（画面座標）。n は動かすカードを除いた枚数 */
+export type RowBox = { top: number; bottom: number; left: number; right: number; n: number };
+
+/**
+ * ポインタ位置 → 置き先。rows は動かすカードを除いて空でない行を上から。
+ * 1 枚だけの行は縦の中ほど 50% が join（x が行の中心より左なら left）、上下の縁 25% は前後の新しい行。
+ * 2 枚の行は中心線より上なら前、下なら後ろ。行の外（隙間・上下）は最も近い境目に新しい行。
+ */
+export function pickDrop(rows: readonly RowBox[], x: number, y: number): Drop {
+	if (rows.length === 0) return { kind: "new", at: 0 };
+	for (let i = 0; i < rows.length; i++) {
+		const r = rows[i]!;
+		if (y < r.top || y > r.bottom) continue;
+		const h = r.bottom - r.top;
+		if (r.n < MAX_COLS && y >= r.top + h * 0.25 && y <= r.bottom - h * 0.25) return { kind: "join", row: i, side: x < (r.left + r.right) / 2 ? "left" : "right" };
+		return { kind: "new", at: y < r.top + h / 2 ? i : i + 1 };
+	}
+	const next = rows.findIndex((r) => y < r.top);
+	return { kind: "new", at: next === -1 ? rows.length : next };
+}
+
+/** 狭い幅では 1 列に畳む（行の左 → 右の順に 1 枚ずつ） */
+export const collapseTo1 = (layout: Layout): Layout => layout.flat().map((id) => [id]);

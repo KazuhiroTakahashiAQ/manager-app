@@ -1,11 +1,12 @@
 // ダッシュボードのカードをつかんで動かす（Trello のカンバン風）。pointer events による自前実装（WebView で HTML5 DnD は不安定なため）。
 // - つかむ場所はカードの見出し（h2）。ボタン・リンク・入力は除く。5px 動いたら始まる。
 // - つかんだカードは浮く（影・やや傾き・半透明）。元の場所と移動先には点線の空きスロットを出す。
-// - 列は最大 2 列。1 列のときは、つかんでいる間だけ右に「ここに移動」の空き列を出す。
+// - 配置はグリッド（行 × 最大 2 列）。1 枚だけの行は幅いっぱい。他のカードの中ほどに持っていくとその左右に並び、
+//   行の上下の縁・行の間に持っていくと新しい行になる（置き先の判定は board-layout.ts の pickDrop）。3 列目は作れない。
 // - 端でオートスクロール。Esc / pointercancel で取り消し。離したときだけ commit する。
 // 並びのモデルは board-layout.ts（純関数）。ここは DOM の操作だけ。
 
-import { moveCard, type Layout } from "./board-layout";
+import { moveCard, pickDrop, type Drop, type Layout, type RowBox } from "./board-layout";
 
 type Opts = {
 	root: HTMLElement;
@@ -40,7 +41,7 @@ export function initBoardDnd(o: Opts) {
 		if (t.closest(SKIP)) return;
 		const h2 = t.closest("h2");
 		const card = h2?.parentElement;
-		if (!h2 || !card || !card.matches(".bcol > section[data-key]")) return;
+		if (!h2 || !card || !card.matches(".brow > section[data-key]")) return;
 		arm(e, card as HTMLElement);
 	});
 
@@ -49,40 +50,47 @@ export function initBoardDnd(o: Opts) {
 		const sy = down.clientY;
 		let started = false;
 		let ph: HTMLElement;
-		let empty: HTMLElement | null = null;
 		let base = { left: 0, top: 0 };
 		let grab = { x: 0, y: 0 };
 		let px = sx;
 		let py = sy;
 		let raf = 0;
-		const cols = () => [...o.root.querySelectorAll<HTMLElement>(".bcols > .bcol")];
+		const id = card.dataset["key"]!;
+		let drop: Drop | null = null;
+		let shown = "";
+		const wrap = () => o.root.querySelector<HTMLElement>(".bcols")!;
+		const rowEls = () => [...wrap().querySelectorAll<HTMLElement>(":scope > .brow")];
+		const sections = new Map<string, HTMLElement>();
+
+		/** プレビューの並びに合わせて、既存のカード要素と空きスロットを行へ組み直す（動かすカード自体は浮いたまま） */
+		const show = (layout: Layout) => {
+			const key = JSON.stringify(layout);
+			if (key === shown) return;
+			shown = key;
+			rowEls().forEach((r) => r.remove());
+			for (const r of layout) {
+				const row = document.createElement("div");
+				row.className = "brow";
+				for (const x of r) {
+					const el = x === id ? ph : sections.get(x);
+					if (el) row.appendChild(el);
+				}
+				wrap().appendChild(row);
+			}
+		};
 
 		const place = () => {
 			card.style.transform = `translate(${px - grab.x - base.left}px, ${py - grab.y - base.top}px) rotate(2deg)`;
-			// 移動先の列: 指の x を含む列、なければ中心がいちばん近い列
-			const cs = cols();
-			let col = cs.find((c) => {
-				const r = c.getBoundingClientRect();
-				return px >= r.left && px <= r.right;
-			});
-			col ??= cs.reduce((best, c) => {
-				const r = c.getBoundingClientRect();
-				const d = Math.abs(px - (r.left + r.width / 2));
-				return d < best.d ? { c, d } : best;
-			}, { c: cs[0]!, d: Infinity }).c;
-			cs.forEach((c) => c.classList.toggle("bover", c === col));
-			const others = [...col.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el !== card && el !== ph && el.matches("section[data-key]"));
-			const before = others.find((el) => {
-				const r = el.getBoundingClientRect();
-				return py < r.top + r.height / 2;
-			});
-			const want = before ?? null;
-			let next = ph.nextElementSibling;
-			if (next === card) next = card.nextElementSibling;
-			if (ph.parentElement !== col || next !== want) {
-				if (want) col.insertBefore(ph, want);
-				else col.appendChild(ph);
+			// 空きスロットだけの行は数えない（＝ moveCard が見る「動かすカードを除いた並び」の行と対応する）
+			const boxes: RowBox[] = [];
+			for (const r of rowEls()) {
+				const n = [...r.children].filter((el) => el !== ph).length;
+				if (n === 0) continue;
+				const b = r.getBoundingClientRect();
+				boxes.push({ top: b.top, bottom: b.bottom, left: b.left, right: b.right, n });
 			}
+			drop = pickDrop(boxes, px, py);
+			show(moveCard(o.layout(), id, drop));
 		};
 
 		const tick = () => {
@@ -100,15 +108,8 @@ export function initBoardDnd(o: Opts) {
 			o.onState(true);
 			const rect = card.getBoundingClientRect();
 			grab = { x: sx - rect.left, y: sy - rect.top };
-			const wrap = o.root.querySelector<HTMLElement>(".bcols")!;
-			if (cols().length < 2) {
-				empty = document.createElement("div");
-				empty.className = "bcol bempty";
-				empty.dataset["col"] = "1";
-				empty.innerHTML = '<span>ここに移動</span>';
-				wrap.appendChild(empty);
-			}
-			wrap.classList.add("bdrag");
+			o.root.querySelectorAll<HTMLElement>(".brow > section[data-key]").forEach((el) => sections.set(el.dataset["key"]!, el));
+			wrap().classList.add("bdrag");
 			o.root.classList.add("bdragging");
 			ph = document.createElement("div");
 			ph.className = "bph";
@@ -118,6 +119,7 @@ export function initBoardDnd(o: Opts) {
 			card.classList.add("bfloat");
 			card.style.left = "0px";
 			card.style.top = "0px";
+			wrap().appendChild(card); // 行の外へ出す（固定配置なので流れには影響しない）
 			const b = card.getBoundingClientRect(); // 固定配置の原点（祖先の影響があっても補正できる）
 			base = { left: b.left, top: b.top };
 			document.addEventListener("keydown", key, true);
@@ -132,24 +134,11 @@ export function initBoardDnd(o: Opts) {
 			if (!started) return;
 			cancelAnimationFrame(raf);
 			document.removeEventListener("keydown", key, true);
-			let next: Layout | null = null;
-			if (apply) {
-				const cs = cols();
-				const toCol = cs.findIndex((c) => c === ph.parentElement);
-				let toIndex = 0;
-				for (const el of ph.parentElement?.children ?? []) {
-					if (el === ph) break;
-					if (el !== card && el.matches("section[data-key]")) toIndex++;
-				}
-				if (toCol >= 0) next = moveCard(o.layout(), card.dataset["key"]!, toCol, toIndex);
-			}
-			ph.remove();
-			empty?.remove();
-			o.root.querySelector(".bcols")?.classList.remove("bdrag");
-			cols().forEach((c) => c.classList.remove("bover"));
-			o.root.classList.remove("bdragging");
+			const next = apply && drop ? moveCard(o.layout(), id, drop) : null;
 			card.classList.remove("bfloat");
 			card.style.cssText = "";
+			wrap().classList.remove("bdrag");
+			o.root.classList.remove("bdragging");
 			suppress = true;
 			setTimeout(() => (suppress = false), 0);
 			if (next) o.commit(next);
