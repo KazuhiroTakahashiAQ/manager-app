@@ -1316,7 +1316,8 @@ button.gtw:hover {
 .tlpop b {
 	display: block;
 }
-.rn[data-open] {
+.rn[data-jump],
+.ev[data-jump] {
 	cursor: pointer;
 }
 .tlnav {

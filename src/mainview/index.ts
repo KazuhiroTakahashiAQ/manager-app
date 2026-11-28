@@ -15,6 +15,7 @@ import { autoRowHeight, collapseTo1, parseHeights, parseLayout, parseRatios, pru
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
 import { DEFAULT_HOUR_PX, fitHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
+import { activityJump, eventJump, jumpLabel, workerJump, type Jump } from "./timeline-jump";
 import { placePopup, splitPop } from "./timeline-pop";
 import { canNext, canPrev, earliestDay, hasPlanRange, isLiveDay, shiftDay } from "./timeline-day";
 import { buildRunBars, parseVis, RUN_CATS, runColor, serializeVis, visibleBars, type RunCat, type RunsVis } from "./timeline-runs";
@@ -932,6 +933,26 @@ boardEl.addEventListener("pointerout", (e) => {
 });
 boardEl.addEventListener("pointerleave", () => (tlPop.hidden = true));
 
+/** バーの属性：ジャンプ先（data-jump）とポップアップ（data-pop。クリックの結果も 1 行出す）。ジャンプ先が無ければ nojump（pointer にしない） */
+function jumpAttrs(j: Jump, pop: string): string {
+	const popText = `${pop}\n${jumpLabel(j)}`;
+	return j.type === "none" ? `data-nojump data-pop="${esc(popText)}"` : `data-jump="${esc(`${j.type}:${j.target}`)}" data-pop="${esc(popText)}"`;
+}
+/** バーのクリック：ジャンプ先の種類ごとに既存の開き方に合わせる */
+boardEl.addEventListener("click", (e) => {
+	const t = e.target as HTMLElement;
+	if (t.closest("a, button")) return;
+	const el = t.closest<HTMLElement>("[data-jump]");
+	if (!el || !state) return;
+	const raw = el.dataset["jump"]!;
+	const k = raw.slice(0, raw.indexOf(":"));
+	const target = raw.slice(raw.indexOf(":") + 1);
+	if (k === "doc") void openDoc(target);
+	else if (k === "url" || k === "file") openLink(k, target);
+	else if (k === "term") void showTerm(target);
+	else if (k === "log") void api.openPath({ path: `${state.managerDir}/${target}` }).then((r) => !r.ok && toast(`開けなかった: ${target}`));
+});
+
 /** タイムラインの表示日。null は今日。保存しない（再読込で今日に戻る） */
 let tlDate: string | null = null;
 let tlPast: { date: string; plan: VaultState["plan"]; activities: ActivitySpan[] } | null = null;
@@ -1016,7 +1037,7 @@ function timelineHtml(s: VaultState): string {
 		? `<div class="rns">${bars
 				.map(
 					(b) =>
-						`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${hy(y(b.a))};height:${hlen(y(b.b) - y(b.a), 2, 14)};left:${(b.lane / barLanes) * 100}%;width:${100 / barLanes}%" data-pop="${esc(b.title)}"${b.task ? ` data-open="tasks/${esc(b.task)}.md"` : ""}>${esc(b.text)}</div>`,
+						`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${hy(y(b.a))};height:${hlen(y(b.b) - y(b.a), 2, 14)};left:${(b.lane / barLanes) * 100}%;width:${100 / barLanes}%" ${jumpAttrs(b.cat === "worker" ? workerJump(b.termId, (id) => terms.some((t) => t.id === id)) : activityJump(b, viewDate, (n) => s.tasks.some((t) => t.name === n)), b.title)}>${esc(b.text)}</div>`,
 				)
 				.join("")}</div>`
 		: "";
@@ -1039,7 +1060,7 @@ function timelineHtml(s: VaultState): string {
 						const past = isToday && e.b <= nowMin;
 						const ongoing = isToday && e.a <= nowMin && nowMin < e.b;
 						const kind = eventKind(e.title, projects);
-						return `<div class="ev k-${kind}${e.status === "辞退" ? " declined" : ""}${e.status === "未回答" ? " pending" : ""}${past ? " past" : ""}${ongoing ? " ongoing" : ""}" style="top:${hy(y(e.a))};height:${hlen(y(e.b) - y(e.a), 2, 16)};left:${(e.lane / lanesN) * 100}%;width:${100 / lanesN}%" data-pop="${esc(`${e.start}-${e.end} ${e.title}${e.status ? `（${e.status}）` : ""}\n種類: ${EV_KINDS.find((k) => k.key === kind)!.label}${e.note ? `\n${e.note}` : ""}${e.meet ? `\n会議リンク: ${e.meet}` : ""}${e.links.map((l) => `\n${l.kind}: ${l.title}`).join("")}`)}"><span class="tm">${esc(e.start)}</span> ${esc(e.title)}${evLinks(e)}</div>`;
+						return `<div class="ev k-${kind}${e.status === "辞退" ? " declined" : ""}${e.status === "未回答" ? " pending" : ""}${past ? " past" : ""}${ongoing ? " ongoing" : ""}" style="top:${hy(y(e.a))};height:${hlen(y(e.b) - y(e.a), 2, 16)};left:${(e.lane / lanesN) * 100}%;width:${100 / lanesN}%" ${jumpAttrs(eventJump(e, hasPlanRange(viewDate, s.today), s.briefs.some((x) => x.name === viewDate), `memory/briefs/${viewDate}.md`), `${e.start}-${e.end} ${e.title}${e.status ? `（${e.status}）` : ""}\n種類: ${EV_KINDS.find((k) => k.key === kind)!.label}${e.note ? `\n${e.note}` : ""}${e.meet ? `\n会議リンク: ${e.meet}` : ""}${e.links.map((l) => `\n${l.kind}: ${l.title}`).join("")}`)}><span class="tm">${esc(e.start)}</span> ${esc(e.title)}${evLinks(e)}</div>`;
 					})
 					.join("")}
 				${showNow ? `<div class="now" style="top:${hy(y(nowMin))}"><span>${hm(now)}</span></div>` : ""}
