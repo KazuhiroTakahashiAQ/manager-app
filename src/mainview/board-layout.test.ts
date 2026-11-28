@@ -173,16 +173,3 @@ describe("autoRowHeight", () => {
 		expect(autoRowHeight([NaN, 100])).toBeNull();
 	});
 });
-
-import { isHalfRow } from "./board-layout";
-
-describe("isHalfRow", () => {
-	const full = (id: string) => id === "brief";
-	test("1 枚行は半幅。2 枚行・狭い幅・全幅カードは対象外", () => {
-		expect(isHalfRow(["selfmgr"], false, full)).toBe(true);
-		expect(isHalfRow(["a", "b"], false, full)).toBe(false);
-		expect(isHalfRow(["selfmgr"], true, full)).toBe(false);
-		expect(isHalfRow(["brief"], false, full)).toBe(false);
-		expect(isHalfRow([], false, full)).toBe(false);
-	});
-});

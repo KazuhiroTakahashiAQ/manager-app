@@ -186,5 +186,3 @@ export function autoRowHeight(contentHeights: readonly number[]): number | null 
 	return Math.ceil(Math.min(Math.max(small, MIN_HEIGHT), big));
 }
 
-/** 1 枚だけの行を半幅（2 列グリッドの 1 列分、左寄せ）で出すか。狭い幅（1 列）と、幅いっぱいにするカード（isFull）は全幅 */
-export const isHalfRow = (row: readonly string[], narrow: boolean, isFull: (id: string) => boolean): boolean => row.length === 1 && !narrow && !isFull(row[0]!);

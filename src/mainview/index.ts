@@ -11,7 +11,7 @@ import { nextMode } from "./mode-cycle";
 import { PeopleTab } from "./people-tab";
 import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
 import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
-import { autoRowHeight, isHalfRow, collapseTo1, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
+import { autoRowHeight, collapseTo1, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
 import { afterLabel, beforeLabel, DEFAULT_HOUR_PX, fitHourPx, hlen, hoursFromScroll, hy, outsideCounts, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
@@ -186,8 +186,6 @@ function byDue(a: Item, b: Item) {
 
 /** カードの並び（行 × 最大 2 列のグリッド。localStorage の boardLayout。つかんで動かすのは board-dnd.ts） */
 const NARROW_PX = 900;
-/** 1 枚だけの行でも幅いっぱいにするカード（タイムラインを含むブリーフ。半幅では窮屈） */
-const isFullCard = (id: string) => id === "brief";
 let boardLayout = parseLayout(load("boardLayout"));
 let boardRatios: Ratios = parseRatios(load("boardLayout"), boardLayout);
 let boardHeights: Heights = parseHeights(load("boardLayout"), boardLayout);
@@ -196,7 +194,6 @@ let boardNarrow = false;
 let boardDragging = false;
 let boardRenderPending = false;
 initBoardDnd({
-	isFull: isFullCard,
 	root: boardEl,
 	layout: () => boardLayout,
 	enabled: () => !boardNarrow,
@@ -322,7 +319,7 @@ function renderBoard() {
 		const ratio = ratioOf(r, boardRatios);
 		const h = boardHeights[rowKey(r)];
 		const st = [two ? `grid-template-columns:${rowTemplate(ratio)}` : "", h ? `height:${h}px` : ""].filter(Boolean).join(";");
-		return `<div class="brow n${r.length}${isHalfRow(r, boardNarrow, isFullCard) ? " half" : ""}${h ? " bfix" : ""}"${st ? ` style="${st}"` : ""}>${r.map((id) => cards[id] ?? "").join("")}${two ? handleHtml(r, ratio) : ""}${heightHandleHtml(r)}</div>`;
+		return `<div class="brow n${r.length}${h ? " bfix" : ""}"${st ? ` style="${st}"` : ""}>${r.map((id) => cards[id] ?? "").join("")}${two ? handleHtml(r, ratio) : ""}${heightHandleHtml(r)}</div>`;
 	}).join("")}</div>`;
 	syncAutoHeights();
 	fitTimelines();

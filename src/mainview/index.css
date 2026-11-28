@@ -2276,17 +2276,6 @@ body {
 .brow.n1 > :not(.bhres) {
 	grid-column: 1 / -1; /* 1 枚だけの行（幅いっぱい。ハンドルは絶対配置なので :only-child は使えない） */
 }
-/* 1 枚だけの行は 2 列グリッドの 1 列分（半幅）で左寄せ。右半分は空き（ドラッグ中だけ点線の空きスロット）。ブリーフは全幅 */
-.brow.n1.half > :not(.bhres) {
-	grid-column: 1 / 2;
-}
-.bdrag .brow.half:not(:has(.bph))::after {
-	content: "";
-	grid-column: 2;
-	min-height: 48px;
-	border: 2px dashed var(--rule);
-	border-radius: var(--card-r);
-}
 .brow > section > h2 {
 	cursor: grab;
 }
