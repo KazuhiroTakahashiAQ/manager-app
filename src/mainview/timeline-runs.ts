@@ -19,7 +19,7 @@ export function runColor(cat: RunCat): string {
 	return `oklch(${TAB_L} ${"gray" in c ? 0.02 : TAB_C} ${c.hue})`;
 }
 
-export type RunBar = { id: string; cat: RunCat; a: number; b: number; text: string; title: string; live: boolean; lane: number };
+export type RunBar = { id: string; cat: RunCat; a: number; b: number; text: string; title: string; live: boolean; lane: number; task: string };
 
 const MIN_LEN = 15;
 const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
@@ -41,7 +41,7 @@ export function buildRunBars(acts: readonly Act[], workers: readonly Wk[], day: 
 		const a = toMin(x.from);
 		const b = Math.max(toMin(x.to), a + MIN_LEN);
 		const what = [x.task, x.app, x.summary].filter(Boolean).join(" · ");
-		out.push({ id: `act${i}`, cat: x.label as RunCat, a, b, text: what || (labels[x.label] ?? x.label), title: `${x.from}-${x.to} ${labels[x.label] ?? x.label}${what ? `\n${what}` : ""}`, live: false });
+		out.push({ id: `act${i}`, cat: x.label as RunCat, a, b, text: what || (labels[x.label] ?? x.label), title: `${x.from}-${x.to} ${labels[x.label] ?? x.label}${what ? `\n${what}` : ""}`, live: false, task: x.task ?? "" });
 	});
 	const dayEnd = day.getTime() + 24 * 3600_000;
 	for (const w of workers) {
@@ -49,7 +49,7 @@ export function buildRunBars(acts: readonly Act[], workers: readonly Wk[], day: 
 		if (!w.startedAt || w.startedAt >= dayEnd || end < day.getTime()) continue;
 		const a = Math.max(0, minOfDay(w.startedAt, day));
 		const b = Math.min(24 * 60, Math.max(minOfDay(end, day), a + MIN_LEN));
-		out.push({ id: `wk${w.id}`, cat: "worker", a, b, text: `${w.type} ${w.description}`.trim(), title: `worker ${w.type}\n${w.description}`, live: isToday && !w.endedAt && w.state === "running" });
+		out.push({ id: `wk${w.id}`, cat: "worker", a, b, text: `${w.type} ${w.description}`.trim(), title: `worker ${w.type}\n${w.description}`, task: "", live: isToday && !w.endedAt && w.state === "running" });
 	}
 	out.sort((x, y) => x.a - y.a || y.b - x.b);
 	const lanes: number[] = [];

@@ -1174,8 +1174,7 @@ button.gtw:hover {
 	font-size: 11px;
 	line-height: 1.35;
 	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
+	overflow-wrap: anywhere; /* 折り返して上詰めで表示（はみ出しは隠す） */
 	color: var(--ink);
 	box-shadow: 0 0 0 1px var(--paper);
 }
@@ -1270,6 +1269,45 @@ button.gtw:hover {
 	background: color-mix(in srgb, var(--h) 55%, var(--paper-2));
 	box-shadow: 0 0 0 2px var(--h);
 	z-index: 1;
+}
+.tlcols {
+	display: flex;
+	margin: 0 0 4px 44px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--graphite);
+}
+.tlcols .c1 {
+	flex: 1 1 0;
+}
+.tlcols .c2 {
+	flex: 0 0 38%;
+	padding-left: 6px;
+}
+.tlpop {
+	position: fixed;
+	z-index: 100;
+	max-width: 360px;
+	padding: 6px 10px;
+	border: 1px solid var(--rule);
+	border-radius: 6px;
+	background: var(--paper-2);
+	color: var(--ink);
+	font-size: 12px;
+	line-height: 1.5;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+	pointer-events: none;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.tlpop[hidden] {
+	display: none;
+}
+.tlpop b {
+	display: block;
+}
+.rn[data-open] {
+	cursor: pointer;
 }
 .tlnav {
 	display: flex;

@@ -14,6 +14,7 @@ import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
 import { collapseTo1, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
+import { placePopup, splitPop } from "./timeline-pop";
 import { canNext, canPrev, earliestDay, hasPlanRange, isLiveDay, shiftDay } from "./timeline-day";
 import { buildRunBars, parseVis, RUN_CATS, runColor, serializeVis, visibleBars, type RunCat, type RunsVis } from "./timeline-runs";
 import { IDEAS_LABEL, IDEAS_TAB } from "./ideas-view";
@@ -841,6 +842,33 @@ boardEl.addEventListener("change", (e) => {
 	renderBoard();
 });
 
+/** タイムラインのバーの即時ポップアップ（data-pop の全文。遅延のある title は使わない。pointer-events なし） */
+const tlPop = document.createElement("div");
+tlPop.className = "tlpop";
+tlPop.hidden = true;
+document.body.appendChild(tlPop);
+const popMove = (x: number, y: number) => {
+	const p = placePopup(x, y, { w: tlPop.offsetWidth, h: tlPop.offsetHeight }, { w: window.innerWidth, h: window.innerHeight });
+	tlPop.style.left = `${p.left}px`;
+	tlPop.style.top = `${p.top}px`;
+};
+boardEl.addEventListener("pointerover", (e) => {
+	const el = (e.target as HTMLElement).closest<HTMLElement>("[data-pop]");
+	if (!el || !boardEl.contains(el)) return;
+	const { head, rest } = splitPop(el.dataset["pop"] ?? "");
+	tlPop.innerHTML = `<b>${esc(head)}</b>${rest ? `<span>${esc(rest)}</span>` : ""}`;
+	tlPop.hidden = false;
+	popMove(e.clientX, e.clientY);
+});
+boardEl.addEventListener("pointermove", (e) => {
+	if (!tlPop.hidden && (e.target as HTMLElement).closest("[data-pop]")) popMove(e.clientX, e.clientY);
+});
+boardEl.addEventListener("pointerout", (e) => {
+	const to = e.relatedTarget as HTMLElement | null;
+	if (!to?.closest?.("[data-pop]")) tlPop.hidden = true;
+});
+boardEl.addEventListener("pointerleave", () => (tlPop.hidden = true));
+
 /** タイムラインの表示日。null は今日。保存しない（再読込で今日に戻る） */
 let tlDate: string | null = null;
 let tlPast: { date: string; plan: VaultState["plan"]; activities: ActivitySpan[] } | null = null;
@@ -923,17 +951,18 @@ function timelineHtml(s: VaultState): string {
 		? `<div class="rns">${bars
 				.map(
 					(b) =>
-						`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${y(b.a)}px;height:${Math.max(y(b.b) - y(b.a) - 2, 14)}px;left:${(b.lane / barLanes) * 100}%;width:${100 / barLanes}%" title="${esc(b.title)}">${esc(b.text)}</div>`,
+						`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${y(b.a)}px;height:${Math.max(y(b.b) - y(b.a) - 2, 14)}px;left:${(b.lane / barLanes) * 100}%;width:${100 / barLanes}%" data-pop="${esc(b.title)}"${b.task ? ` data-open="tasks/${esc(b.task)}.md"` : ""}>${esc(b.text)}</div>`,
 				)
 				.join("")}</div>`
 		: "";
 	const runsLegend = allBars.length
-		? `<div class="legend runs-legend"><label><input type="checkbox" data-runsvis="all"${runsVis.show ? " checked" : ""}> 実行状況</label>${RUN_CATS.filter((k) => allBars.some((b) => b.cat === k.key))
+		? `<div class="legend runs-legend"><label><input type="checkbox" data-runsvis="all"${runsVis.show ? " checked" : ""}> 活動記録を表示</label>${RUN_CATS.filter((k) => allBars.some((b) => b.cat === k.key))
 				.map((k) => `<label style="--h:${runColor(k.key)}"><input type="checkbox" data-runsvis="${k.key}"${runsVis.hidden.includes(k.key) ? "" : " checked"}${runsVis.show ? "" : " disabled"}><i></i>${k.label}</label>`)
 				.join("")}</div>`
 		: "";
 	return `<div class="timeline">
 		${nav}${pastNote}
+		<div class="tlcols"><span class="c1">カレンダー（予定）</span>${bars.length ? '<span class="c2">活動記録</span>' : ""}</div>
 		${plan.allDay.length ? `<div class="allday">${plan.allDay.map((a) => `<span>${esc(a)}</span>`).join("")}</div>` : ""}
 		<div class="tl${bars.length ? " has-runs" : ""}" data-start="${startH}" data-end="${endH}" data-today="${isToday ? 1 : 0}" style="height:${(endH - startH) * HOUR_PX}px">
 			${hours.map((h) => `<div class="hr" style="top:${(h - startH) * HOUR_PX}px"><span>${h}:00</span></div>`).join("")}
@@ -944,7 +973,7 @@ function timelineHtml(s: VaultState): string {
 						const past = isToday && e.b <= nowMin;
 						const ongoing = isToday && e.a <= nowMin && nowMin < e.b;
 						const kind = eventKind(e.title, projects);
-						return `<div class="ev k-${kind}${e.status === "辞退" ? " declined" : ""}${e.status === "未回答" ? " pending" : ""}${past ? " past" : ""}${ongoing ? " ongoing" : ""}" style="top:${y(e.a)}px;height:${Math.max(y(e.b) - y(e.a) - 2, 16)}px;left:${(e.lane / lanesN) * 100}%;width:${100 / lanesN}%" title="${esc(`${e.start}-${e.end} ${e.title}${e.status ? `（${e.status}）` : ""}${e.note ? `\n${e.note}` : ""}`)}"><span class="tm">${esc(e.start)}</span> ${esc(e.title)}${evLinks(e)}</div>`;
+						return `<div class="ev k-${kind}${e.status === "辞退" ? " declined" : ""}${e.status === "未回答" ? " pending" : ""}${past ? " past" : ""}${ongoing ? " ongoing" : ""}" style="top:${y(e.a)}px;height:${Math.max(y(e.b) - y(e.a) - 2, 16)}px;left:${(e.lane / lanesN) * 100}%;width:${100 / lanesN}%" data-pop="${esc(`${e.start}-${e.end} ${e.title}${e.status ? `（${e.status}）` : ""}\n種類: ${EV_KINDS.find((k) => k.key === kind)!.label}${e.note ? `\n${e.note}` : ""}${e.meet ? `\n会議リンク: ${e.meet}` : ""}${e.links.map((l) => `\n${l.kind}: ${l.title}`).join("")}`)}"><span class="tm">${esc(e.start)}</span> ${esc(e.title)}${evLinks(e)}</div>`;
 					})
 					.join("")}
 				${showNow ? `<div class="now" style="top:${y(nowMin)}px"><span>${hm(now)}</span></div>` : ""}
