@@ -14,7 +14,7 @@ import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
 import { autoRowHeight, isHalfRow, collapseTo1, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
-import { DEFAULT_HOUR_PX, fitHourPx, hlen, hy } from "./timeline-fit";
+import { afterLabel, beforeLabel, DEFAULT_HOUR_PX, fitHourPx, hlen, hoursFromScroll, hy, outsideCounts, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
 import { placePopup, splitPop } from "./timeline-pop";
 import { canNext, canPrev, earliestDay, hasPlanRange, isLiveDay, shiftDay } from "./timeline-day";
 import { buildRunBars, parseVis, RUN_CATS, runColor, serializeVis, visibleBars, type RunCat, type RunsVis } from "./timeline-runs";
@@ -250,26 +250,40 @@ function rawContentHeight(sec: HTMLElement): number {
 }
 /** 自動の高さを決める内容高。タイムラインは縮尺に左右されないよう既定の縮尺ぶんで数える（縮尺を合わせても行の高さが動かない） */
 function contentHeight(sec: HTMLElement): number {
-	const tl = sec.querySelector<HTMLElement>(".tl");
+	const w = sec.querySelector<HTMLElement>(".tlw");
 	const raw = rawContentHeight(sec);
-	return tl ? raw - tl.offsetHeight + (Number(tl.dataset["end"]) - Number(tl.dataset["start"])) * HOUR_PX : raw;
+	return w ? raw - w.offsetHeight + VIEW_HOURS * HOUR_PX : raw;
 }
 /** 高さが決まっている行（固定または自動で縮めた行）のタイムラインは、カードに収まる縮尺にする。下限を割ればカード内スクロール */
 const fitRO = new ResizeObserver(() => requestAnimationFrame(fitTimelines));
 function fitTimelines() {
-	for (const tl of boardEl.querySelectorAll<HTMLElement>(".tl")) {
-		const sec = tl.closest<HTMLElement>("section");
+	for (const w of boardEl.querySelectorAll<HTMLElement>(".tlw")) {
+		const wrap = w.parentElement!;
+		const sec = w.closest<HTMLElement>("section");
 		const row = sec?.parentElement;
-		const hours = Number(tl.dataset["end"]) - Number(tl.dataset["start"]);
-		if (!sec || !row?.matches(".bfix, .bauto")) {
-			tl.style.removeProperty("--hpx");
-			continue;
+		if (!sec || !row?.matches(".bfix, .bauto")) wrap.style.removeProperty("--hpx");
+		else {
+			// 基本の表示範囲（15 時間）をカードの高さに収める
+			const avail = sec.clientHeight - (rawContentHeight(sec) - w.offsetHeight);
+			wrap.style.setProperty("--hpx", `${fitHourPx(avail, VIEW_HOURS).px}px`);
+			fitObserved.has(sec) || (fitObserved.add(sec), fitRO.observe(sec));
 		}
-		const avail = sec.clientHeight - (rawContentHeight(sec) - tl.offsetHeight);
-		tl.style.setProperty("--hpx", `${fitHourPx(avail, hours).px}px`);
-		fitObserved.has(sec) || (fitObserved.add(sec), fitRO.observe(sec));
+		// スクロール位置は時刻で覚えていて、縮尺が変わっても・描き直しても同じ時刻を先頭に戻す
+		w.scrollTop = scrollTopFor(tlScrollH, hourPx(w));
 	}
 }
+/** 今の縮尺（px/時） */
+const hourPx = (w: HTMLElement): number => (w.querySelector<HTMLElement>(".tl")?.offsetHeight ?? 0) / 24;
+/** タイムラインの先頭の時刻（0:00 からの時間数）。初期は 6:00。表示日を変えたら 6:00 に戻す */
+let tlScrollH = VIEW_FROM;
+boardEl.addEventListener(
+	"scroll",
+	(e) => {
+		const w = e.target as HTMLElement;
+		if (w.classList?.contains("tlw")) tlScrollH = hoursFromScroll(w.scrollTop, hourPx(w));
+	},
+	true,
+);
 const fitObserved = new WeakSet<Element>();
 const autoObserved = new WeakSet<Element>();
 function syncAutoHeights() {
@@ -936,6 +950,12 @@ const tlLoad = async (date: string) => {
 	if (tlDate === date) renderBoard();
 };
 boardEl.addEventListener("click", (e) => {
+	const m = (e.target as HTMLElement).closest<HTMLElement>("[data-tlscroll]");
+	if (m) {
+		const w = m.parentElement?.querySelector<HTMLElement>(".tlw");
+		w?.scrollTo({ top: m.dataset["tlscroll"] === "top" ? 0 : w.scrollHeight, behavior: "smooth" });
+		return;
+	}
 	const b = (e.target as HTMLElement).closest<HTMLElement>("[data-tlday]");
 	if (!b || !state || b.hasAttribute("disabled")) return;
 	const today = state.today;
@@ -944,6 +964,7 @@ boardEl.addEventListener("click", (e) => {
 	const next = k === "today" ? today : shiftDay(view, k === "prev" ? -1 : 1, today, earliestDay(today, tlDates));
 	if (next === view && k !== "today") return;
 	tlDate = next === today ? null : next;
+	tlScrollH = VIEW_FROM;
 	if (tlDate) {
 		tlPast = null;
 		void tlLoad(tlDate);
@@ -981,8 +1002,9 @@ function timelineHtml(s: VaultState): string {
 	// 実行状況（活動の区間と worker の稼働）。今日の分だけ
 	const allBars = buildRunBars(acts, workers, new Date(`${viewDate}T00:00`), Date.now(), ACT_LABEL, isToday);
 	const bars = visibleBars(allBars, runsVis);
-	const startH = Math.min(9, ...evs.map((e) => Math.floor(e.a / 60)), ...bars.map((b) => Math.floor(b.a / 60)), ...(isToday ? [Math.floor(nowMin0 / 60)] : []));
-	const endH = Math.max(21, ...evs.map((e) => Math.ceil(e.b / 60)), ...bars.map((b) => Math.ceil(b.b / 60)), ...(isToday ? [Math.floor(nowMin0 / 60) + 1] : []));
+	// 0:00〜24:00 をすべて描き、基本の 6:00〜21:00 以外はカード内スクロールで見る（範囲は広げない）
+	const startH = 0;
+	const endH = 24;
 	// 重なりは横に並べる
 	const lanes: number[] = [];
 	const placed = evs.map((e) => {
@@ -998,6 +1020,7 @@ function timelineHtml(s: VaultState): string {
 	const nowMin = now.getHours() * 60 + now.getMinutes();
 	const showNow = isToday && nowMin >= startH * 60 && nowMin <= endH * 60;
 	const y = (min: number) => (min - startH * 60) / 60; // 開始時刻からの時間数
+	const out = outsideCounts([...placed, ...bars]);
 	const barLanes = bars.length ? Math.max(...bars.map((b) => b.lane)) + 1 : 1;
 	const runsHtmlBars = bars.length
 		? `<div class="rns">${bars
@@ -1016,6 +1039,7 @@ function timelineHtml(s: VaultState): string {
 		${nav}${pastNote}
 		<div class="tlcols"><span class="c1">カレンダー（予定）</span>${bars.length ? '<span class="c2">活動記録</span>' : ""}</div>
 		${plan.allDay.length ? `<div class="allday">${plan.allDay.map((a) => `<span>${esc(a)}</span>`).join("")}</div>` : ""}
+		<div class="tlwrap"><div class="tlw" data-hours="${VIEW_HOURS}" style="height:${hy(VIEW_HOURS)}">
 		<div class="tl${bars.length ? " has-runs" : ""}" data-start="${startH}" data-end="${endH}" data-today="${isToday ? 1 : 0}" style="height:${hy(endH - startH)}">
 			${hours.map((h) => `<div class="hr" style="top:${hy(h - startH)}"><span>${h}:00</span></div>`).join("")}
 			<div class="evs">
@@ -1031,7 +1055,7 @@ function timelineHtml(s: VaultState): string {
 				${showNow ? `<div class="now" style="top:${hy(y(nowMin))}"><span>${hm(now)}</span></div>` : ""}
 			</div>
 			${runsHtmlBars}
-		</div>
+		</div></div>${out.before ? `<button class="tlmore top" type="button" data-tlscroll="top">${beforeLabel(out.before)}</button>` : ""}${out.after ? `<button class="tlmore bottom" type="button" data-tlscroll="bottom">${afterLabel(out.after)}</button>` : ""}</div>
 		${
 			plan.events.length
 				? `<div class="legend">${EV_KINDS.filter((k) => placed.some((e) => eventKind(e.title, projects) === k.key))

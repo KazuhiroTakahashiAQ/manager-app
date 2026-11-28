@@ -1131,6 +1131,35 @@ button.gtw:hover {
 	border-radius: 4px;
 	padding: 0 6px;
 }
+.tlwrap {
+	position: relative;
+	--hpx: 36px;
+}
+/* 0:00〜24:00 を描き、基本の 6:00〜21:00 をこの枠で見せる。範囲外は縦スクロール */
+.tlw {
+	overflow-y: auto;
+	overflow-x: hidden;
+	overscroll-behavior: contain;
+}
+.tlmore {
+	position: absolute;
+	right: 4px;
+	z-index: 3;
+	font: inherit;
+	font-size: 10px;
+	padding: 0 8px;
+	border: 1px solid var(--rule);
+	border-radius: 10px;
+	background: var(--paper-2);
+	color: var(--graphite);
+	cursor: pointer;
+}
+.tlmore.top {
+	top: 2px;
+}
+.tlmore.bottom {
+	bottom: 2px;
+}
 .tl {
 	position: relative;
 	margin-left: 40px;
