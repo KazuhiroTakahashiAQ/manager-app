@@ -25,25 +25,15 @@ describe("CSS 値", () => {
 	});
 });
 
-import { afterLabel, beforeLabel, hoursFromScroll, outsideCounts, scrollTopFor, VIEW_HOURS } from "./timeline-fit";
+import { hoursFromScroll, scrollTopFor, VIEW_HOURS } from "./timeline-fit";
 
 describe("表示範囲 6:00〜21:00", () => {
 	test("基準は 15 時間", () => expect(VIEW_HOURS).toBe(15));
-	test("範囲外の件数。範囲をまたぐ項目は両方、範囲内だけなら 0", () => {
-		expect(outsideCounts([{ a: 540, b: 600 }])).toEqual({ before: 0, after: 0 });
-		expect(outsideCounts([{ a: 300, b: 400 }, { a: 1200, b: 1300 }, { a: 0, b: 1440 }])).toEqual({ before: 2, after: 2 });
-		expect(outsideCounts([{ a: 360, b: 1260 }])).toEqual({ before: 0, after: 0 });
-		expect(outsideCounts([])).toEqual({ before: 0, after: 0 });
-	});
 	test("スクロール位置は時刻で持ち、縮尺が変わっても保てる", () => {
 		expect(scrollTopFor(6, 30)).toBe(180);
 		expect(hoursFromScroll(180, 30)).toBe(6);
 		expect(scrollTopFor(hoursFromScroll(180, 30), 20)).toBe(120);
 		expect(hoursFromScroll(100, 0)).toBe(6);
 		expect(scrollTopFor(-3, 30)).toBe(0);
-	});
-	test("目印の文言", () => {
-		expect(beforeLabel(3)).toBe("6:00 より前に 3 件");
-		expect(afterLabel(2)).toBe("21:00 以降に 2 件");
 	});
 });

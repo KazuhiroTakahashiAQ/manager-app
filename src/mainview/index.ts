@@ -14,7 +14,7 @@ import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
 import { autoRowHeight, collapseTo1, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
-import { afterLabel, beforeLabel, DEFAULT_HOUR_PX, fitHourPx, hlen, hoursFromScroll, hy, outsideCounts, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
+import { DEFAULT_HOUR_PX, fitHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
 import { placePopup, splitPop } from "./timeline-pop";
 import { canNext, canPrev, earliestDay, hasPlanRange, isLiveDay, shiftDay } from "./timeline-day";
 import { buildRunBars, parseVis, RUN_CATS, runColor, serializeVis, visibleBars, type RunCat, type RunsVis } from "./timeline-runs";
@@ -947,12 +947,6 @@ const tlLoad = async (date: string) => {
 	if (tlDate === date) renderBoard();
 };
 boardEl.addEventListener("click", (e) => {
-	const m = (e.target as HTMLElement).closest<HTMLElement>("[data-tlscroll]");
-	if (m) {
-		const w = m.parentElement?.querySelector<HTMLElement>(".tlw");
-		w?.scrollTo({ top: m.dataset["tlscroll"] === "top" ? 0 : w.scrollHeight, behavior: "smooth" });
-		return;
-	}
 	const b = (e.target as HTMLElement).closest<HTMLElement>("[data-tlday]");
 	if (!b || !state || b.hasAttribute("disabled")) return;
 	const today = state.today;
@@ -1017,7 +1011,6 @@ function timelineHtml(s: VaultState): string {
 	const nowMin = now.getHours() * 60 + now.getMinutes();
 	const showNow = isToday && nowMin >= startH * 60 && nowMin <= endH * 60;
 	const y = (min: number) => (min - startH * 60) / 60; // 開始時刻からの時間数
-	const out = outsideCounts([...placed, ...bars]);
 	const barLanes = bars.length ? Math.max(...bars.map((b) => b.lane)) + 1 : 1;
 	const runsHtmlBars = bars.length
 		? `<div class="rns">${bars
@@ -1052,7 +1045,7 @@ function timelineHtml(s: VaultState): string {
 				${showNow ? `<div class="now" style="top:${hy(y(nowMin))}"><span>${hm(now)}</span></div>` : ""}
 			</div>
 			${runsHtmlBars}
-		</div></div>${out.before ? `<button class="tlmore top" type="button" data-tlscroll="top">${beforeLabel(out.before)}</button>` : ""}${out.after ? `<button class="tlmore bottom" type="button" data-tlscroll="bottom">${afterLabel(out.after)}</button>` : ""}</div>
+		</div></div></div>
 		${
 			plan.events.length
 				? `<div class="legend">${EV_KINDS.filter((k) => placed.some((e) => eventKind(e.title, projects) === k.key))

@@ -1141,25 +1141,6 @@ button.gtw:hover {
 	overflow-x: hidden;
 	overscroll-behavior: contain;
 }
-.tlmore {
-	position: absolute;
-	right: 4px;
-	z-index: 3;
-	font: inherit;
-	font-size: 10px;
-	padding: 0 8px;
-	border: 1px solid var(--rule);
-	border-radius: 10px;
-	background: var(--paper-2);
-	color: var(--graphite);
-	cursor: pointer;
-}
-.tlmore.top {
-	top: 2px;
-}
-.tlmore.bottom {
-	bottom: 2px;
-}
 .tl {
 	position: relative;
 	margin-left: 40px;

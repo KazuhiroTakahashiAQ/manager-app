@@ -27,21 +27,8 @@ export const VIEW_FROM = 6;
 export const VIEW_TO = 21;
 export const VIEW_HOURS = VIEW_TO - VIEW_FROM;
 
-/** 基本の表示範囲（分）の外にかかる項目の数。a・b は 0:00 からの分。範囲をまたぐ項目は両方に数える */
-export function outsideCounts(spans: readonly { a: number; b: number }[], from = VIEW_FROM, to = VIEW_TO): { before: number; after: number } {
-	let before = 0;
-	let after = 0;
-	for (const s of spans) {
-		if (s.a < from * 60) before++;
-		if (s.b > to * 60) after++;
-	}
-	return { before, after };
-}
-
 /** スクロール位置（開始 0:00 からの時間数）→ scrollTop(px)。縮尺が変わっても同じ時刻が先頭に来る */
 export const scrollTopFor = (hours: number, hourPx: number): number => Math.max(0, Math.round(hours * hourPx));
 /** scrollTop(px) → 時間数。縮尺が不正なら基本の先頭（6:00） */
 export const hoursFromScroll = (scrollTop: number, hourPx: number): number => (hourPx > 0 && Number.isFinite(scrollTop) ? scrollTop / hourPx : VIEW_FROM);
 
-export const beforeLabel = (n: number): string => `${VIEW_FROM}:00 より前に ${n} 件`;
-export const afterLabel = (n: number): string => `${VIEW_TO}:00 以降に ${n} 件`;
