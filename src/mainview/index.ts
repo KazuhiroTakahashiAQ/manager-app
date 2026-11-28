@@ -11,9 +11,10 @@ import { nextMode } from "./mode-cycle";
 import { PeopleTab } from "./people-tab";
 import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
 import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
-import { autoRowHeight, collapseTo1, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
+import { autoRowHeight, isHalfRow, collapseTo1, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
+import { DEFAULT_HOUR_PX, fitHourPx, hlen, hy } from "./timeline-fit";
 import { placePopup, splitPop } from "./timeline-pop";
 import { canNext, canPrev, earliestDay, hasPlanRange, isLiveDay, shiftDay } from "./timeline-day";
 import { buildRunBars, parseVis, RUN_CATS, runColor, serializeVis, visibleBars, type RunCat, type RunsVis } from "./timeline-runs";
@@ -185,6 +186,8 @@ function byDue(a: Item, b: Item) {
 
 /** カードの並び（行 × 最大 2 列のグリッド。localStorage の boardLayout。つかんで動かすのは board-dnd.ts） */
 const NARROW_PX = 900;
+/** 1 枚だけの行でも幅いっぱいにするカード（タイムラインを含むブリーフ。半幅では窮屈） */
+const isFullCard = (id: string) => id === "brief";
 let boardLayout = parseLayout(load("boardLayout"));
 let boardRatios: Ratios = parseRatios(load("boardLayout"), boardLayout);
 let boardHeights: Heights = parseHeights(load("boardLayout"), boardLayout);
@@ -193,6 +196,7 @@ let boardNarrow = false;
 let boardDragging = false;
 let boardRenderPending = false;
 initBoardDnd({
+	isFull: isFullCard,
 	root: boardEl,
 	layout: () => boardLayout,
 	enabled: () => !boardNarrow,
@@ -238,20 +242,43 @@ new ResizeObserver(() => {
  * 内容高はカード直下の要素の下端から測る（行の高さに引き伸ばされた section の scrollHeight は使えない）。
  * 開閉・追加で内容が変わったら ResizeObserver で測り直す。カード直下の要素の大きさは行の高さに影響されないのでループしない。
  */
-const autoRO = new ResizeObserver(() => requestAnimationFrame(syncAutoHeights));
-function contentHeight(sec: HTMLElement): number {
+const autoRO = new ResizeObserver(() => requestAnimationFrame(() => (syncAutoHeights(), fitTimelines())));
+function rawContentHeight(sec: HTMLElement): number {
 	const last = sec.lastElementChild as HTMLElement | null;
 	if (!last) return 0;
 	return last.offsetTop + last.offsetHeight - sec.offsetTop + parseFloat(getComputedStyle(sec).paddingBottom || "0");
 }
+/** 自動の高さを決める内容高。タイムラインは縮尺に左右されないよう既定の縮尺ぶんで数える（縮尺を合わせても行の高さが動かない） */
+function contentHeight(sec: HTMLElement): number {
+	const tl = sec.querySelector<HTMLElement>(".tl");
+	const raw = rawContentHeight(sec);
+	return tl ? raw - tl.offsetHeight + (Number(tl.dataset["end"]) - Number(tl.dataset["start"])) * HOUR_PX : raw;
+}
+/** 高さが決まっている行（固定または自動で縮めた行）のタイムラインは、カードに収まる縮尺にする。下限を割ればカード内スクロール */
+const fitRO = new ResizeObserver(() => requestAnimationFrame(fitTimelines));
+function fitTimelines() {
+	for (const tl of boardEl.querySelectorAll<HTMLElement>(".tl")) {
+		const sec = tl.closest<HTMLElement>("section");
+		const row = sec?.parentElement;
+		const hours = Number(tl.dataset["end"]) - Number(tl.dataset["start"]);
+		if (!sec || !row?.matches(".bfix, .bauto")) {
+			tl.style.removeProperty("--hpx");
+			continue;
+		}
+		const avail = sec.clientHeight - (rawContentHeight(sec) - tl.offsetHeight);
+		tl.style.setProperty("--hpx", `${fitHourPx(avail, hours).px}px`);
+		fitObserved.has(sec) || (fitObserved.add(sec), fitRO.observe(sec));
+	}
+}
+const fitObserved = new WeakSet<Element>();
+const autoObserved = new WeakSet<Element>();
 function syncAutoHeights() {
-	autoRO.disconnect();
 	for (const row of boardEl.querySelectorAll<HTMLElement>(".brow.n2:not(.bfix)")) {
 		const secs = [...row.querySelectorAll<HTMLElement>(":scope > section")];
 		const h = secs.length === 2 ? autoRowHeight(secs.map(contentHeight)) : null;
 		row.classList.toggle("bauto", h !== null);
 		row.style.height = h === null ? "" : `${h}px`;
-		for (const s of secs) for (const ch of s.children) autoRO.observe(ch);
+		for (const s of secs) for (const ch of s.children) autoObserved.has(ch) || (autoObserved.add(ch), autoRO.observe(ch));
 	}
 }
 
@@ -281,9 +308,10 @@ function renderBoard() {
 		const ratio = ratioOf(r, boardRatios);
 		const h = boardHeights[rowKey(r)];
 		const st = [two ? `grid-template-columns:${rowTemplate(ratio)}` : "", h ? `height:${h}px` : ""].filter(Boolean).join(";");
-		return `<div class="brow n${r.length}${h ? " bfix" : ""}"${st ? ` style="${st}"` : ""}>${r.map((id) => cards[id] ?? "").join("")}${two ? handleHtml(r, ratio) : ""}${heightHandleHtml(r)}</div>`;
+		return `<div class="brow n${r.length}${isHalfRow(r, boardNarrow, isFullCard) ? " half" : ""}${h ? " bfix" : ""}"${st ? ` style="${st}"` : ""}>${r.map((id) => cards[id] ?? "").join("")}${two ? handleHtml(r, ratio) : ""}${heightHandleHtml(r)}</div>`;
 	}).join("")}</div>`;
 	syncAutoHeights();
+	fitTimelines();
 	ideasTab.setData(s.ideas, s.tasks);
 	peopleTab.setData(s.people, s.projects, s.orgs);
 	drawProgressLine();
@@ -803,7 +831,7 @@ function ganttRow({ t, depth }: GanttRow, { start, due, progress }: RowPlan, kid
 
 // ───────── 今日のタイムライン ─────────
 
-const HOUR_PX = 36;
+const HOUR_PX = DEFAULT_HOUR_PX;
 
 /** 予定の種類。色で見分ける（凡例と同じ順） */
 const EV_KINDS = [
@@ -850,7 +878,7 @@ setInterval(() => {
 	// 文を選んでいる最中は描き直さず、線だけ動かす（選択の操作を邪魔しない）
 	const selecting = !window.getSelection()?.isCollapsed;
 	if (!selecting) return renderBoard(); // 終わった予定・進行中の予定の見た目も合わせる
-	line.style.top = `${((min - startH * 60) / 60) * HOUR_PX}px`;
+	line.style.top = hy((min - startH * 60) / 60);
 	line.querySelector("span")!.textContent = hm(d);
 }, 60_000);
 
@@ -969,13 +997,13 @@ function timelineHtml(s: VaultState): string {
 	const now = new Date();
 	const nowMin = now.getHours() * 60 + now.getMinutes();
 	const showNow = isToday && nowMin >= startH * 60 && nowMin <= endH * 60;
-	const y = (min: number) => ((min - startH * 60) / 60) * HOUR_PX;
+	const y = (min: number) => (min - startH * 60) / 60; // 開始時刻からの時間数
 	const barLanes = bars.length ? Math.max(...bars.map((b) => b.lane)) + 1 : 1;
 	const runsHtmlBars = bars.length
 		? `<div class="rns">${bars
 				.map(
 					(b) =>
-						`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${y(b.a)}px;height:${Math.max(y(b.b) - y(b.a) - 2, 14)}px;left:${(b.lane / barLanes) * 100}%;width:${100 / barLanes}%" data-pop="${esc(b.title)}"${b.task ? ` data-open="tasks/${esc(b.task)}.md"` : ""}>${esc(b.text)}</div>`,
+						`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${hy(y(b.a))};height:${hlen(y(b.b) - y(b.a), 2, 14)};left:${(b.lane / barLanes) * 100}%;width:${100 / barLanes}%" data-pop="${esc(b.title)}"${b.task ? ` data-open="tasks/${esc(b.task)}.md"` : ""}>${esc(b.text)}</div>`,
 				)
 				.join("")}</div>`
 		: "";
@@ -988,8 +1016,8 @@ function timelineHtml(s: VaultState): string {
 		${nav}${pastNote}
 		<div class="tlcols"><span class="c1">カレンダー（予定）</span>${bars.length ? '<span class="c2">活動記録</span>' : ""}</div>
 		${plan.allDay.length ? `<div class="allday">${plan.allDay.map((a) => `<span>${esc(a)}</span>`).join("")}</div>` : ""}
-		<div class="tl${bars.length ? " has-runs" : ""}" data-start="${startH}" data-end="${endH}" data-today="${isToday ? 1 : 0}" style="height:${(endH - startH) * HOUR_PX}px">
-			${hours.map((h) => `<div class="hr" style="top:${(h - startH) * HOUR_PX}px"><span>${h}:00</span></div>`).join("")}
+		<div class="tl${bars.length ? " has-runs" : ""}" data-start="${startH}" data-end="${endH}" data-today="${isToday ? 1 : 0}" style="height:${hy(endH - startH)}">
+			${hours.map((h) => `<div class="hr" style="top:${hy(h - startH)}"><span>${h}:00</span></div>`).join("")}
 			<div class="evs">
 				${placed
 					.map((e) => {
@@ -997,10 +1025,10 @@ function timelineHtml(s: VaultState): string {
 						const past = isToday && e.b <= nowMin;
 						const ongoing = isToday && e.a <= nowMin && nowMin < e.b;
 						const kind = eventKind(e.title, projects);
-						return `<div class="ev k-${kind}${e.status === "辞退" ? " declined" : ""}${e.status === "未回答" ? " pending" : ""}${past ? " past" : ""}${ongoing ? " ongoing" : ""}" style="top:${y(e.a)}px;height:${Math.max(y(e.b) - y(e.a) - 2, 16)}px;left:${(e.lane / lanesN) * 100}%;width:${100 / lanesN}%" data-pop="${esc(`${e.start}-${e.end} ${e.title}${e.status ? `（${e.status}）` : ""}\n種類: ${EV_KINDS.find((k) => k.key === kind)!.label}${e.note ? `\n${e.note}` : ""}${e.meet ? `\n会議リンク: ${e.meet}` : ""}${e.links.map((l) => `\n${l.kind}: ${l.title}`).join("")}`)}"><span class="tm">${esc(e.start)}</span> ${esc(e.title)}${evLinks(e)}</div>`;
+						return `<div class="ev k-${kind}${e.status === "辞退" ? " declined" : ""}${e.status === "未回答" ? " pending" : ""}${past ? " past" : ""}${ongoing ? " ongoing" : ""}" style="top:${hy(y(e.a))};height:${hlen(y(e.b) - y(e.a), 2, 16)};left:${(e.lane / lanesN) * 100}%;width:${100 / lanesN}%" data-pop="${esc(`${e.start}-${e.end} ${e.title}${e.status ? `（${e.status}）` : ""}\n種類: ${EV_KINDS.find((k) => k.key === kind)!.label}${e.note ? `\n${e.note}` : ""}${e.meet ? `\n会議リンク: ${e.meet}` : ""}${e.links.map((l) => `\n${l.kind}: ${l.title}`).join("")}`)}"><span class="tm">${esc(e.start)}</span> ${esc(e.title)}${evLinks(e)}</div>`;
 					})
 					.join("")}
-				${showNow ? `<div class="now" style="top:${y(nowMin)}px"><span>${hm(now)}</span></div>` : ""}
+				${showNow ? `<div class="now" style="top:${hy(y(nowMin))}"><span>${hm(now)}</span></div>` : ""}
 			</div>
 			${runsHtmlBars}
 		</div>

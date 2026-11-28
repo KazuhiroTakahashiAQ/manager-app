@@ -6,10 +6,12 @@
 // - 端でオートスクロール。Esc / pointercancel で取り消し。離したときだけ commit する。
 // 並びのモデルは board-layout.ts（純関数）。ここは DOM の操作だけ。
 
-import { moveCard, pickDrop, type Drop, type Layout, type RowBox } from "./board-layout";
+import { isHalfRow, moveCard, pickDrop, type Drop, type Layout, type RowBox } from "./board-layout";
 
 type Opts = {
 	root: HTMLElement;
+	/** 1 枚だけの行でも幅いっぱいにするカードか（それ以外の 1 枚行は半幅で左寄せ） */
+	isFull: (id: string) => boolean;
 	layout: () => Layout;
 	enabled: () => boolean;
 	/** 離したとき。新しい並びを受け取って保存・描き直す */
@@ -70,7 +72,7 @@ export function initBoardDnd(o: Opts) {
 			rowEls().forEach((r) => r.remove());
 			for (const r of layout) {
 				const row = document.createElement("div");
-				row.className = "brow";
+				row.className = `brow n${r.length}${isHalfRow(r, false, o.isFull) ? " half" : ""}`;
 				for (const x of r) {
 					const el = x === id ? ph : sections.get(x);
 					if (el) row.appendChild(el);
