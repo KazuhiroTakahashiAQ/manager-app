@@ -11,7 +11,7 @@ import { nextMode } from "./mode-cycle";
 import { PeopleTab } from "./people-tab";
 import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
 import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
-import { collapseTo1, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
+import { autoRowHeight, collapseTo1, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
 import { placePopup, splitPop } from "./timeline-pop";
@@ -220,6 +220,7 @@ initBoardResize({
 		else next[key] = height;
 		boardHeights = pruneHeights(next, boardLayout);
 		saveBoard();
+		renderBoard(); // ダブルクリックで自動に戻したとき、すぐ反映する
 	},
 	onState: (d) => {
 		boardDragging = d;
@@ -231,6 +232,28 @@ new ResizeObserver(() => {
 	const narrow = boardEl.clientWidth > 0 && boardEl.clientWidth < NARROW_PX;
 	if (narrow !== boardNarrow && state) renderBoard();
 }).observe(boardEl);
+
+/**
+ * 高さ未固定の 2 枚行は、初期の高さを内容の低い方に合わせ、高い方はカード内スクロールにする（autoRowHeight）。
+ * 内容高はカード直下の要素の下端から測る（行の高さに引き伸ばされた section の scrollHeight は使えない）。
+ * 開閉・追加で内容が変わったら ResizeObserver で測り直す。カード直下の要素の大きさは行の高さに影響されないのでループしない。
+ */
+const autoRO = new ResizeObserver(() => requestAnimationFrame(syncAutoHeights));
+function contentHeight(sec: HTMLElement): number {
+	const last = sec.lastElementChild as HTMLElement | null;
+	if (!last) return 0;
+	return last.offsetTop + last.offsetHeight - sec.offsetTop + parseFloat(getComputedStyle(sec).paddingBottom || "0");
+}
+function syncAutoHeights() {
+	autoRO.disconnect();
+	for (const row of boardEl.querySelectorAll<HTMLElement>(".brow.n2:not(.bfix)")) {
+		const secs = [...row.querySelectorAll<HTMLElement>(":scope > section")];
+		const h = secs.length === 2 ? autoRowHeight(secs.map(contentHeight)) : null;
+		row.classList.toggle("bauto", h !== null);
+		row.style.height = h === null ? "" : `${h}px`;
+		for (const s of secs) for (const ch of s.children) autoRO.observe(ch);
+	}
+}
 
 function renderBoard() {
 	if (!state) return;
@@ -260,6 +283,7 @@ function renderBoard() {
 		const st = [two ? `grid-template-columns:${rowTemplate(ratio)}` : "", h ? `height:${h}px` : ""].filter(Boolean).join(";");
 		return `<div class="brow n${r.length}${h ? " bfix" : ""}"${st ? ` style="${st}"` : ""}>${r.map((id) => cards[id] ?? "").join("")}${two ? handleHtml(r, ratio) : ""}${heightHandleHtml(r)}</div>`;
 	}).join("")}</div>`;
+	syncAutoHeights();
 	ideasTab.setData(s.ideas, s.tasks);
 	peopleTab.setData(s.people, s.projects, s.orgs);
 	drawProgressLine();

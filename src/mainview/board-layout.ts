@@ -174,3 +174,14 @@ export function parseHeights(raw: string | null | undefined, layout: Layout): He
 		return {};
 	}
 }
+
+/**
+ * 高さ未固定の 2 枚行の初期（自動）の高さ。2 枚の内容高のうち低い方に合わせ、下限は MIN_HEIGHT。
+ * 低い方が下限より小さくても、高い方の内容高を超えない（両方とも低いときは高い方＝自然な高さ）。
+ * 2 枚でない行は null（内容に合わせる）。
+ */
+export function autoRowHeight(contentHeights: readonly number[]): number | null {
+	if (contentHeights.length !== 2 || contentHeights.some((h) => !Number.isFinite(h) || h < 0)) return null;
+	const [small, big] = [Math.min(...contentHeights), Math.max(...contentHeights)] as [number, number];
+	return Math.ceil(Math.min(Math.max(small, MIN_HEIGHT), big));
+}

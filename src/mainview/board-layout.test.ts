@@ -153,3 +153,23 @@ describe("heights", () => {
 		expect(pruneHeights({ a: 250, zzz: 250 }, rows)).toEqual({ a: 250 });
 	});
 });
+
+import { autoRowHeight } from "./board-layout";
+
+describe("autoRowHeight", () => {
+	test("2 枚行は低い方の内容高", () => {
+		expect(autoRowHeight([300, 500])).toBe(300);
+		expect(autoRowHeight([500, 300.2])).toBe(301);
+	});
+	test("低い方が下限より低いときは MIN_HEIGHT。ただし高い方の内容高は超えない", () => {
+		expect(autoRowHeight([40, 500])).toBe(MIN_HEIGHT);
+		expect(autoRowHeight([40, 90])).toBe(90);
+		expect(autoRowHeight([0, 0])).toBe(0);
+	});
+	test("2 枚でない行・不正値は null（内容に合わせる）", () => {
+		expect(autoRowHeight([300])).toBeNull();
+		expect(autoRowHeight([])).toBeNull();
+		expect(autoRowHeight([1, 2, 3])).toBeNull();
+		expect(autoRowHeight([NaN, 100])).toBeNull();
+	});
+});

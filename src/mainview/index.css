@@ -2209,10 +2209,12 @@ body {
 	display: none;
 }
 /* 高さを固定した行：行の高さに収め、はみ出す分はカード内でスクロール */
-.brow.bfix {
+.brow.bfix,
+.brow.bauto {
 	grid-template-rows: minmax(0, 1fr);
 }
-.brow.bfix > section {
+.brow.bfix > section,
+.brow.bauto > section {
 	min-height: 0;
 	overflow: auto;
 }
