@@ -22,7 +22,7 @@ import { descendantCounts,hiddenFlags, parseCollapsed, serializeCollapsed, type 
 import { isRunActive, noteBusy, parseBusyAt, parseRunFold, reconcileRunFold, serializeBusyAt, serializeRunFold, setRunOpen } from "./runs-fold";
 import { linePosition, lineSvg, ownLinePosition, progressRatio, rolledUpPosition, type PosNode, type Pt } from "./wbs-progress";
 import { runKindClass } from "./seg";
-import { indentPx, termForTask } from "./wbs-tab";
+import { colorTerms, indentPx, termForTask } from "./wbs-tab";
 import { assignSlots, fixedColor, slotColor } from "./tab-color";
 import { VTABS_DEFAULT, WAIT_LABEL, clampVtabsW, parseVtabsW, tipPosition, vtabsWFromPointer } from "./vtabs";
 import { MIN_SIZE, clampRatio, gridFlex, ratioFromPointer } from "./layout";
@@ -570,7 +570,9 @@ function ganttHtml(s: VaultState): string {
 	const nodes = new Map<string, PosNode>(rows.map((r, i) => [r.t.name, { own: plans[i]!.own, closed: !isOpenTask(r.t), children: [] }]));
 	for (const r of rows) nodes.get(r.t.name)!.children = r.children.flatMap((c) => nodes.get(c.name) ?? []);
 	const kidsX = rows.map((r) => rolledUpPosition({ ...nodes.get(r.t.name)!, own: null }));
-	const body = rows.map((r, i) => ganttRow(r, plans[i]!, kidsX[i]!, s.today, from, n, stripes, kids[i]!, hidden[i]!)).join("");
+	// 色は親（系統で最上位のタブ）に統一する。子が別のタブを持っていても行の色は親と同じ
+	const tint = colorTerms(rows.map((r) => ({ path: r.t.path, depth: r.depth })), termOfTask);
+	const body = rows.map((r, i) => ganttRow(r, plans[i]!, kidsX[i]!, s.today, from, n, stripes, kids[i]!, hidden[i]!, tint[i])).join("");
 	return `<section class="gantt ${foldCls("gantt")}" data-key="gantt" style="--days:${n};--name-w:${nameW}px">
 		<h2 data-fold="gantt">WBS<span class="note">${esc(md5(from))}〜${esc(md5(days[n - 1]!))}。斜線は準備、帯は作業（着手〜期限）、◆は期限</span></h2>
 		<div class="fold-body">${
@@ -709,7 +711,7 @@ function rowPlan(t: Item, children: Item[], today: string, from: string, n: numb
 }
 
 /** kidsX は子の実績で決めた線の位置（rolledUpPosition）。null なら自身の進捗で引く */
-function ganttRow({ t, depth }: GanttRow, { start, due, progress }: RowPlan, kidsX: number | null, today: string, from: string, n: number, stripes: string, kids: number, hidden: boolean): string {
+function ganttRow({ t, depth }: GanttRow, { start, due, progress }: RowPlan, kidsX: number | null, today: string, from: string, n: number, stripes: string, kids: number, hidden: boolean, tint?: TermInfo): string {
 	const closed = !isOpenTask(t);
 	const r = readiness(t);
 	const pos = (d: string) => daysBetween(from, d);
@@ -756,11 +758,11 @@ function ganttRow({ t, depth }: GanttRow, { start, due, progress }: RowPlan, kid
 	}
 
 	const term = termOfTask(t.path);
-	const tabColor = term ? tabColors().get(term.id) : undefined;
+	const tabColor = tint ? tabColors().get(tint.id) : undefined;
 	const mark = term ? (term.active ? '<span class="mk busy" title="作業中"></span>' : term.unread ? '<span class="mk unread" title="返事あり"></span>' : '<span class="mk room" title="sub mgr あり"></span>') : "";
 	// 子は「親名_」の接頭辞を除いた自分の作業名だけ出す（階層はインデントと wbs 番号で示す）
 	const label = depth > 0 ? childLabel(titleOf(t), parentOf(t)) : titleOf(t);
-	return `<div class="grow${closed ? " closed" : ""}${term ? " has-tab" : ""}${term && term.id === currentId ? " active" : ""}" data-wbs="${esc(t.path)}" data-depth="${depth}"${tabColor ? ` style="--tab-color:${tabColor}"` : ""}${hidden ? " hidden" : ""}>
+	return `<div class="grow${closed ? " closed" : ""}${term ? " has-tab" : ""}${tint ? " tc" : ""}${term && term.id === currentId ? " active" : ""}" data-wbs="${esc(t.path)}" data-depth="${depth}"${tabColor ? ` style="--tab-color:${tabColor}"` : ""}${hidden ? " hidden" : ""}>
 		<div class="gname" style="--indent:${indentPx(depth)}px">
 			${wbsToggleHtml(t.path, label, kids)}
 			<span class="code">${esc(fm(t, "wbs"))}</span>

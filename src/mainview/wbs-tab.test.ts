@@ -31,3 +31,38 @@ describe("termForTask", () => {
 		expect(termForTask(terms, "")).toBeUndefined();
 	});
 });
+
+import { colorTerms } from "./wbs-tab";
+
+describe("colorTerms（親子の色の一致）", () => {
+	const tabs: Record<string, string> = {};
+	const f = (p: string) => tabs[p];
+	const rows = [
+		{ path: "p", depth: 0 },
+		{ path: "c1", depth: 1 },
+		{ path: "g1", depth: 2 },
+		{ path: "c2", depth: 1 },
+		{ path: "q", depth: 0 },
+		{ path: "qc", depth: 1 },
+	];
+	const run = (t: Record<string, string>) => {
+		for (const k of Object.keys(tabs)) delete tabs[k];
+		Object.assign(tabs, t);
+		return colorTerms(rows, f);
+	};
+	test("親にタブがあれば、独自タブのある子・孫も親の色（別スロットでもズレない）", () => {
+		expect(run({ p: "A", c1: "B", g1: "C" })).toEqual(["A", "A", "A", "A", undefined, undefined]);
+	});
+	test("子にだけタブがあれば、親は無色、その子と子孫はそのタブの色。兄弟は無色", () => {
+		expect(run({ c1: "B" })).toEqual([undefined, "B", "B", undefined, undefined, undefined]);
+		expect(run({ g1: "C" })).toEqual([undefined, undefined, "C", undefined, undefined, undefined]);
+	});
+	test("別のルートは別の色。前のルートの色は引き継がない", () => {
+		expect(run({ p: "A", q: "Q" })).toEqual(["A", "A", "A", "A", "Q", "Q"]);
+	});
+	test("タブが無ければ全部無色。親子の色は常に一致", () => {
+		expect(run({})).toEqual(rows.map(() => undefined));
+		const out = run({ p: "A", c2: "X" });
+		expect(out.slice(0, 4).every((x) => x === "A")).toBe(true);
+	});
+});

@@ -14,3 +14,20 @@ export function indentPx(depth: number): number {
 export function termForTask<T extends { kind: string; taskPath?: string | null }>(terms: readonly T[], path: string): T | undefined {
 	return terms.find((t) => t.kind === "task" && !!t.taskPath && t.taskPath === path);
 }
+
+/**
+ * WBS の各行の色を決める sub mgr（タブ）。rows は表示順（親の直後に子孫が続く）。
+ * 規則: 親子で色が揃うよう、同じ系統（行の祖先〜自分）で最も上位のタブの色に統一する。
+ * 親（ルート）にタブがあれば、子孫は独自のタブがあっても親の色。親にタブが無いときは、
+ * 最初にタブを持つ祖先（または自分）の色を、その下の子孫が使う。上位にタブが無い行は無色（undefined）。
+ */
+export function colorTerms<T>(rows: readonly { path: string; depth: number }[], termFor: (path: string) => T | undefined): (T | undefined)[] {
+	const chain: (T | undefined)[] = []; // 深さ d の行が使う色（祖先から引き継ぐ）
+	return rows.map((r) => {
+		const d = Math.max(0, r.depth);
+		chain.length = d;
+		const owner = (d > 0 ? chain[d - 1] : undefined) ?? termFor(r.path);
+		chain[d] = owner;
+		return owner;
+	});
+}

@@ -2461,8 +2461,8 @@ body.dnd-active .dock {
 .grow[data-depth="0"] .gtitle {
 	font-weight: 600;
 }
-/* sub mgr のタブの色: 対応するタブがある行は左端をタブの色に、選択中のタブの行は行全体を薄く塗って太い線に */
-.grow.has-tab .gname {
+/* sub mgr のタブの色: 親（系統で最上位のタブ）の色に統一し、子孫の行も同じ色の左帯。対応するタブがある行は左端をタブの色に、選択中のタブの行は行全体を薄く塗って太い線に */
+.grow.tc .gname {
 	box-shadow: inset 4px 0 0 var(--tab-color);
 }
 .grow.active {
