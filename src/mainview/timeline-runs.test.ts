@@ -54,3 +54,13 @@ describe("表示の設定", () => {
 		expect(visibleBars(bars, { show: false, hidden: [] })).toEqual([]);
 	});
 });
+
+describe("過去日", () => {
+	test("過去日表示では作業中でも live にしない（日の終わりで切る）", () => {
+		const w = { id: "1", type: "x", description: "", state: "running", startedAt: at(10), endedAt: 0 };
+		expect(buildRunBars([], [w], day, at(11), labels, true)[0]!.live).toBe(true);
+		const [b] = buildRunBars([], [w], day, at(30), labels, false);
+		expect([b!.live, b!.b]).toEqual([false, 1440]);
+	});
+	test("データ無し（活動も worker も無い）は空", () => expect(buildRunBars([], [], day, at(12), labels, false)).toEqual([]));
+});

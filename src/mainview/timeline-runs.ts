@@ -31,9 +31,9 @@ type Wk = { id: string; type: string; description: string; state: string; starte
 
 /**
  * 区間 → バー（分は 0:00 起点）。活動は from-to、worker は startedAt〜endedAt（作業中は now まで）。
- * day はその日の 0:00。その日にかからない worker は載せない。重なりは lane で左右に分ける。
+ * day はその日の 0:00。isToday が false（過去日）なら作業中の表現（live）は付けない。その日にかからない worker は載せない。重なりは lane で左右に分ける。
  */
-export function buildRunBars(acts: readonly Act[], workers: readonly Wk[], day: Date, now: number, labels: Record<string, string>): RunBar[] {
+export function buildRunBars(acts: readonly Act[], workers: readonly Wk[], day: Date, now: number, labels: Record<string, string>, isToday = true): RunBar[] {
 	const out: Omit<RunBar, "lane">[] = [];
 	const known = new Set<string>(RUN_CATS.map((c) => c.key));
 	acts.forEach((x, i) => {
@@ -49,7 +49,7 @@ export function buildRunBars(acts: readonly Act[], workers: readonly Wk[], day: 
 		if (!w.startedAt || w.startedAt >= dayEnd || end < day.getTime()) continue;
 		const a = Math.max(0, minOfDay(w.startedAt, day));
 		const b = Math.min(24 * 60, Math.max(minOfDay(end, day), a + MIN_LEN));
-		out.push({ id: `wk${w.id}`, cat: "worker", a, b, text: `${w.type} ${w.description}`.trim(), title: `worker ${w.type}\n${w.description}`, live: !w.endedAt && w.state === "running" });
+		out.push({ id: `wk${w.id}`, cat: "worker", a, b, text: `${w.type} ${w.description}`.trim(), title: `worker ${w.type}\n${w.description}`, live: isToday && !w.endedAt && w.state === "running" });
 	}
 	out.sort((x, y) => x.a - y.a || y.b - x.b);
 	const lanes: number[] = [];

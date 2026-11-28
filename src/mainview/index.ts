@@ -14,6 +14,7 @@ import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
 import { collapseTo1, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
+import { canNext, canPrev, earliestDay, hasPlanRange, isLiveDay, shiftDay } from "./timeline-day";
 import { buildRunBars, parseVis, RUN_CATS, runColor, serializeVis, visibleBars, type RunCat, type RunsVis } from "./timeline-runs";
 import { IDEAS_LABEL, IDEAS_TAB } from "./ideas-view";
 import { IdeasTab } from "./ideas-tab";
@@ -840,10 +841,55 @@ boardEl.addEventListener("change", (e) => {
 	renderBoard();
 });
 
+/** タイムラインの表示日。null は今日。保存しない（再読込で今日に戻る） */
+let tlDate: string | null = null;
+let tlPast: { date: string; plan: VaultState["plan"]; activities: ActivitySpan[] } | null = null;
+let tlDates: string[] = [];
+const tlLoad = async (date: string) => {
+	try {
+		const r = await api.dayView({ date });
+		tlDates = r.activityDates;
+		tlPast = { date, plan: r.plan, activities: r.activities };
+	} catch {
+		tlPast = { date, plan: { date, allDay: [], events: [], fetched: "" }, activities: [] };
+	}
+	if (tlDate === date) renderBoard();
+};
+boardEl.addEventListener("click", (e) => {
+	const b = (e.target as HTMLElement).closest<HTMLElement>("[data-tlday]");
+	if (!b || !state || b.hasAttribute("disabled")) return;
+	const today = state.today;
+	const view = tlDate ?? today;
+	const k = b.dataset["tlday"];
+	const next = k === "today" ? today : shiftDay(view, k === "prev" ? -1 : 1, today, earliestDay(today, tlDates));
+	if (next === view && k !== "today") return;
+	tlDate = next === today ? null : next;
+	if (tlDate) {
+		tlPast = null;
+		void tlLoad(tlDate);
+	}
+	renderBoard();
+});
+// 起動時に記録のある日付の範囲を知っておく（前日ボタンの有効・無効）
+void api.dayView({ date: "1970-01-01" }).then((r) => (tlDates = r.activityDates)).catch(() => {});
+
 function timelineHtml(s: VaultState): string {
 	// 案件名はタスクの project から拾う（社内は除く）
 	const projects = [...new Set(s.tasks.map((t) => fm(t, "project")).filter((p) => p && p !== "社内"))];
-	const plan = s.plan;
+	if (tlDate && tlDate >= s.today) tlDate = null;
+	const viewDate = tlDate ?? s.today;
+	const past = !isLiveDay(viewDate, s.today);
+	const loading = past && tlPast?.date !== viewDate;
+	const plan = !past ? s.plan : loading ? { date: viewDate, allDay: [], events: [], fetched: "" } : tlPast!.plan;
+	const acts = !past ? s.activities : loading ? [] : tlPast!.activities;
+	const earliest = earliestDay(s.today, tlDates);
+	const wd = ["日", "月", "火", "水", "木", "金", "土"][new Date(`${viewDate}T00:00`).getDay()];
+	const nav = `<div class="tlnav"><button type="button" data-tlday="prev"${canPrev(viewDate, earliest) ? "" : " disabled"}>◀ 前日</button><button type="button" data-tlday="today"${past ? "" : " disabled"}>今日</button><button type="button" data-tlday="next"${canNext(viewDate, s.today) ? "" : " disabled"}>翌日 ▶</button><span class="tld">${esc(viewDate)}（${wd}）${past ? "・過去" : ""}</span></div>`;
+	const pastNote = !past
+		? ""
+		: loading
+			? '<p class="none">読み込み中…</p>'
+			: [!hasPlanRange(viewDate, s.today) ? "この日の予定は保存されていない（カレンダーの取得は前日〜14 日後のみ）" : "", !acts.length ? "この日の活動記録なし" : "", "worker の稼働は直近 12 時間ぶんしか残らない"].filter(Boolean).map((t) => `<p class="none">${esc(t)}</p>`).join("");
 	const toMin = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
 	const evs = plan.events
 		.map((e) => ({ ...e, a: toMin(e.start), b: Math.max(toMin(e.end), toMin(e.start) + 15) }))
@@ -851,9 +897,9 @@ function timelineHtml(s: VaultState): string {
 	// 9:00〜21:00。外に予定があれば、また今日なら今の時刻まで広げる
 	const nowD = new Date();
 	const nowMin0 = nowD.getHours() * 60 + nowD.getMinutes();
-	const isToday = plan.date === s.today;
+	const isToday = !past;
 	// 実行状況（活動の区間と worker の稼働）。今日の分だけ
-	const allBars = isToday ? buildRunBars(s.activities, workers, new Date(`${s.today}T00:00`), Date.now(), ACT_LABEL) : [];
+	const allBars = buildRunBars(acts, workers, new Date(`${viewDate}T00:00`), Date.now(), ACT_LABEL, isToday);
 	const bars = visibleBars(allBars, runsVis);
 	const startH = Math.min(9, ...evs.map((e) => Math.floor(e.a / 60)), ...bars.map((b) => Math.floor(b.a / 60)), ...(isToday ? [Math.floor(nowMin0 / 60)] : []));
 	const endH = Math.max(21, ...evs.map((e) => Math.ceil(e.b / 60)), ...bars.map((b) => Math.ceil(b.b / 60)), ...(isToday ? [Math.floor(nowMin0 / 60) + 1] : []));
@@ -887,6 +933,7 @@ function timelineHtml(s: VaultState): string {
 				.join("")}</div>`
 		: "";
 	return `<div class="timeline">
+		${nav}${pastNote}
 		${plan.allDay.length ? `<div class="allday">${plan.allDay.map((a) => `<span>${esc(a)}</span>`).join("")}</div>` : ""}
 		<div class="tl${bars.length ? " has-runs" : ""}" data-start="${startH}" data-end="${endH}" data-today="${isToday ? 1 : 0}" style="height:${(endH - startH) * HOUR_PX}px">
 			${hours.map((h) => `<div class="hr" style="top:${(h - startH) * HOUR_PX}px"><span>${h}:00</span></div>`).join("")}
@@ -894,8 +941,8 @@ function timelineHtml(s: VaultState): string {
 				${placed
 					.map((e) => {
 						const lanesN = groupLanes(e);
-						const past = plan.date === s.today && e.b <= nowMin;
-						const ongoing = plan.date === s.today && e.a <= nowMin && nowMin < e.b;
+						const past = isToday && e.b <= nowMin;
+						const ongoing = isToday && e.a <= nowMin && nowMin < e.b;
 						const kind = eventKind(e.title, projects);
 						return `<div class="ev k-${kind}${e.status === "辞退" ? " declined" : ""}${e.status === "未回答" ? " pending" : ""}${past ? " past" : ""}${ongoing ? " ongoing" : ""}" style="top:${y(e.a)}px;height:${Math.max(y(e.b) - y(e.a) - 2, 16)}px;left:${(e.lane / lanesN) * 100}%;width:${100 / lanesN}%" title="${esc(`${e.start}-${e.end} ${e.title}${e.status ? `（${e.status}）` : ""}${e.note ? `\n${e.note}` : ""}`)}"><span class="tm">${esc(e.start)}</span> ${esc(e.title)}${evLinks(e)}</div>`;
 					})
@@ -909,7 +956,7 @@ function timelineHtml(s: VaultState): string {
 				? `<div class="legend">${EV_KINDS.filter((k) => placed.some((e) => eventKind(e.title, projects) === k.key))
 						.map((k) => `<span class="k-${k.key}">${k.label}</span>`)
 						.join("")}<span class="pending">未回答</span></div>`
-				: '<p class="none">予定なし（calendar/upcoming.md）</p>'
+				: past ? "" : '<p class="none">予定なし（calendar/upcoming.md）</p>'
 		}
 		${runsLegend}
 	</div>`;

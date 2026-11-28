@@ -216,6 +216,8 @@ export type ManagerRPC = {
 			sheetHub: { params: {}; response: { state: "running" | "started" | "foreign" | "down" | "no-script" | "failed" } };
 			terms: { params: {}; response: TermInfo[] };
 			workers: { params: {}; response: WorkerInfo[] };
+			/** タイムラインの過去日。予定（calendar/upcoming.md にある分）と活動の記録（state/activity/<日>.jsonl）、記録のある日付の一覧 */
+			dayView: { params: { date: string }; response: { plan: DayPlan; activities: ActivitySpan[]; activityDates: string[] } };
 			/** ソース id（ターミナル id か "worker:<id>"）ごとのリンク */
 			links: { params: {}; response: Record<string, LinkInfo[]> };
 			/** ファイルを既定のアプリで開く */

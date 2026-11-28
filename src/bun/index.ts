@@ -79,6 +79,7 @@ const rpc = BrowserView.defineRPC<ManagerRPC>({
 			sheetHub: () => hubState(hubDeps).then((state) => ({ state })),
 			terms: () => hub.list(),
 			workers: () => readWorkers(MANAGER_DIR, hub.sessions()),
+			dayView: ({ date }) => vault.dayView(date),
 			links: () => lastLinksValue,
 			openPath: ({ path }) => {
 				if (!isAbsolute(path) || !existsSync(path)) return { ok: false };

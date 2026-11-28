@@ -1271,6 +1271,32 @@ button.gtw:hover {
 	box-shadow: 0 0 0 2px var(--h);
 	z-index: 1;
 }
+.tlnav {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 6px;
+	font-size: 11px;
+}
+.tlnav button {
+	font: inherit;
+	padding: 1px 8px;
+	border: 1px solid var(--rule);
+	border-radius: 4px;
+	background: none;
+	color: var(--ink);
+	cursor: pointer;
+}
+.tlnav button:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+.tlnav .tld {
+	margin-left: 4px;
+	color: var(--graphite);
+	font-variant-numeric: tabular-nums;
+}
 .timeline .legend {
 	display: flex;
 	flex-wrap: wrap;

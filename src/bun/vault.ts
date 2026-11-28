@@ -3,7 +3,7 @@
 
 import { readdirSync, readFileSync, statSync, watch, existsSync } from "fs";
 import { join, relative, resolve, sep, dirname } from "path";
-import type { ActivitySpan, Doc, Frontmatter, Item, Lookahead, OrgNote, PersonNote, PjNote, VaultState } from "../shared/types";
+import type { ActivitySpan, DayPlan, Doc, Frontmatter, Item, Lookahead, OrgNote, PersonNote, PjNote, VaultState } from "../shared/types";
 import { parseOrg, parsePerson, parsePj } from "./people";
 import { readDayPlan } from "./calendar";
 
@@ -187,6 +187,24 @@ export class Vault {
 		} catch {
 			return null;
 		}
+	}
+
+	/** state/activity/ にある日付（YYYY-MM-DD の昇順） */
+	activityDates(): string[] {
+		try {
+			return readdirSync(join(this.root, "state", "activity"))
+				.map((f) => /^(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(f)?.[1])
+				.filter((d): d is string => !!d)
+				.sort();
+		} catch {
+			return [];
+		}
+	}
+
+	/** 過去日の表示用（予定と活動の記録） */
+	dayView(date: string): { plan: DayPlan; activities: ActivitySpan[]; activityDates: string[] } {
+		const ok = /^\d{4}-\d{2}-\d{2}$/.test(date);
+		return { plan: readDayPlan(this.root, ok ? date : "1970-01-01"), activities: ok ? this.todayActivities(date) : [], activityDates: this.activityDates() };
 	}
 
 	/** 今日の活動の記録の全区間（古い順。壊れた行は飛ばす） */
