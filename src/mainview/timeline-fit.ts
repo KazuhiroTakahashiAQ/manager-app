@@ -70,3 +70,21 @@ export function laneColumns(keys: readonly string[]): { key: string; left: numbe
 		return col;
 	});
 }
+
+// ───────── 時間の目盛り線 ─────────
+// 正時は濃く、30 分・15 分は薄く（15 分刻みのスナップに対応）。縮尺が小さいときは細かい線を出さない。
+export type LineLevel = 1 | 2 | 4;
+export type LineKind = "hour" | "half" | "quarter";
+
+/** 縮尺（px/時）→ 出す線の細かさ。1 = 正時だけ、2 = 30 分も、4 = 15 分も */
+export function lineLevel(hourPx: number): LineLevel {
+	if (!Number.isFinite(hourPx) || hourPx < 28) return 1;
+	return hourPx < 64 ? 2 : 4;
+}
+/** 分（0:00 から）の線の種類。その細かさで描かない線は null */
+export function lineKind(min: number, level: LineLevel): LineKind | null {
+	if (min % 60 === 0) return "hour";
+	if (level >= 2 && min % 30 === 0) return "half";
+	if (level >= 4 && min % 15 === 0) return "quarter";
+	return null;
+}

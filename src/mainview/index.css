@@ -10,6 +10,10 @@
 	--graphite: #646a62;
 	--rule: #cdd2c6;
 	--grid: rgba(77, 99, 120, 0.07);
+	--tl-hour: rgba(60, 80, 100, 0.34); /* タイムラインの目盛り線: 正時 > 30 分 > 15 分 */
+	--tl-half: rgba(60, 80, 100, 0.17);
+	--tl-quarter: rgba(60, 80, 100, 0.08);
+	--tl-over: rgba(60, 80, 100, 0.14); /* ブロックの上に透ける正時の線 */
 	--shu: #b5412c; /* 朱。期限切れ・今日期限・承認待ちだけ */
 	--fusen: #efd36a; /* 付箋 */
 	--fusen-ink: #3b3216;
@@ -38,6 +42,10 @@
 	--graphite: #9ba196;
 	--rule: #353d34;
 	--grid: rgba(180, 200, 220, 0.045);
+	--tl-hour: rgba(200, 215, 230, 0.34);
+	--tl-half: rgba(200, 215, 230, 0.16);
+	--tl-quarter: rgba(200, 215, 230, 0.07);
+	--tl-over: rgba(200, 215, 230, 0.16);
 	--shu: #e27560;
 	--fusen: #d8bd57;
 	--fusen-ink: #2b2410;
@@ -1151,7 +1159,33 @@ button.gtw:hover {
 	position: absolute;
 	left: 0;
 	right: 0;
-	border-top: 1px solid var(--grid);
+	height: 0;
+}
+/* 目盛り線は border ではなく背景のグラデーションで描く（CSS zoom・拡縮でも約 1px を保ち、列をまたいで 1 本の線になる）。
+   ::before はブロックの下（濃い線）、::after はブロックの上（正時だけ薄く透けて見える） */
+.tl::before,
+.tl::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+.tl::before {
+	background-image: linear-gradient(to bottom, var(--tl-hour) 1px, transparent 1px);
+	background-size: 100% var(--hpx);
+}
+.tlwrap[data-lines="2"] .tl::before {
+	background-image: linear-gradient(to bottom, var(--tl-hour) 1px, transparent 1px), linear-gradient(to bottom, var(--tl-half) 1px, transparent 1px);
+	background-size: 100% var(--hpx), 100% calc(var(--hpx) / 2);
+}
+.tlwrap[data-lines="4"] .tl::before {
+	background-image: linear-gradient(to bottom, var(--tl-hour) 1px, transparent 1px), linear-gradient(to bottom, var(--tl-half) 1px, transparent 1px), linear-gradient(to bottom, var(--tl-quarter) 1px, transparent 1px);
+	background-size: 100% var(--hpx), 100% calc(var(--hpx) / 2), 100% calc(var(--hpx) / 4);
+}
+.tl::after {
+	background-image: linear-gradient(to bottom, var(--tl-over) 1px, transparent 1px);
+	background-size: 100% var(--hpx);
+	z-index: 3;
 }
 .tl .hr span {
 	position: absolute;
@@ -1160,7 +1194,8 @@ button.gtw:hover {
 	width: 34px;
 	text-align: right;
 	font-size: 10px;
-	color: var(--graphite);
+	color: var(--ink);
+	opacity: 0.8;
 	font-variant-numeric: tabular-nums;
 }
 .tl .evs {
@@ -1537,6 +1572,9 @@ button.gtw:hover {
 	left: -5px;
 	right: 0;
 	border-top: 2px solid var(--shu);
+	box-shadow: 0 0 6px color-mix(in srgb, var(--shu) 55%, transparent);
+	z-index: 5; /* 全列を貫く。ブロックの上 */
+	pointer-events: none;
 }
 .tl .now::before {
 	content: "";

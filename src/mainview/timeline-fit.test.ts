@@ -85,3 +85,26 @@ describe("laneColumns", () => {
 		expect(laneColumns([])).toEqual([]);
 	});
 });
+
+import { lineKind, lineLevel } from "./timeline-fit";
+
+describe("時間の目盛り線", () => {
+	test("縮尺で細かさが変わる（小さいと正時だけ、大きいと 15 分まで）", () => {
+		expect(lineLevel(16)).toBe(1);
+		expect(lineLevel(27.5)).toBe(1);
+		expect(lineLevel(36)).toBe(2);
+		expect(lineLevel(63)).toBe(2);
+		expect(lineLevel(64)).toBe(4);
+		expect(lineLevel(160)).toBe(4);
+		expect(lineLevel(NaN)).toBe(1);
+	});
+	test("線の種類: 正時 > 30 分 > 15 分。細かさに応じて間引く", () => {
+		expect(lineKind(540, 1)).toBe("hour");
+		expect(lineKind(570, 1)).toBeNull();
+		expect(lineKind(570, 2)).toBe("half");
+		expect(lineKind(555, 2)).toBeNull();
+		expect(lineKind(555, 4)).toBe("quarter");
+		expect(lineKind(550, 4)).toBeNull();
+		expect(lineKind(0, 1)).toBe("hour");
+	});
+});

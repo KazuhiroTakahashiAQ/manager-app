@@ -18,7 +18,7 @@ import { assignLanes, deltaMinutes, dragRange, fmtHm, minutesFromPointer, moveRa
 import { laneColumns } from "./timeline-fit";
 import { hide as hideSug, parsePrefs, prune as pruneSug, restore as restoreSug, serializePrefs, visibleSuggestions, type SuggestPrefs } from "../shared/sugghide";
 import { buildLink, filterCandidates, headingIndex, noteCandidates, noteHue, parseLink, pushRecent, validateLink } from "../shared/notelink";
-import { anchoredScrollTop, DEFAULT_HOUR_PX, fitHourPx, gestureFactor, wheelFactor, zoomHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
+import { lineLevel, anchoredScrollTop, DEFAULT_HOUR_PX, fitHourPx, gestureFactor, wheelFactor, zoomHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
 import { activityJump, eventJump, jumpLabel, workerJump, type Jump } from "./timeline-jump";
 import { placePopup, splitPop } from "./timeline-pop";
 import { canNext, canPrev, earliestDay, hasPlanRange, isLiveDay, shiftDay } from "./timeline-day";
@@ -288,6 +288,7 @@ function fitTimelines() {
 		if (sized) fitObserved.has(sec!) || (fitObserved.add(sec!), fitRO.observe(sec!));
 		// スクロール位置は時刻で覚えていて、縮尺が変わっても・描き直しても同じ時刻を先頭に戻す
 		w.scrollTop = scrollTopFor(tlScrollH, hourPx(w));
+		wrap.dataset["lines"] = String(lineLevel(hourPx(w))); // 縮尺に応じて目盛り線の細かさを変える
 	}
 }
 /** ピンチ（wheel の ctrlKey / gesturechange）でタイムラインの 1 時間の間隔を拡縮する。カーソル位置の時刻は動かさない */
@@ -306,6 +307,7 @@ function zoomTimeline(w: HTMLElement, factor: number, clientY: number) {
 	wrap.style.setProperty("--hpx", `${next}px`);
 	if (!wrap.style.getPropertyValue("--tlh")) wrap.style.setProperty("--tlh", `${w.offsetHeight}px`); // 拡縮で枠（カード）の高さを変えない
 	w.scrollTop = top;
+	wrap.dataset["lines"] = String(lineLevel(next));
 	tlScrollH = hoursFromScroll(w.scrollTop, next);
 }
 boardEl.addEventListener(
@@ -1615,9 +1617,9 @@ function timelineHtml(s: VaultState): string {
 						return `<div class="ev k-${kind}${e.status === "辞退" ? " declined" : ""}${e.status === "未回答" ? " pending" : ""}${past ? " past" : ""}${ongoing ? " ongoing" : ""}" style="top:${hy(y(e.a))};height:${hlen(y(e.b) - y(e.a), 2, 16)};left:${(e.lane / lanesN) * 100}%;width:${100 / lanesN}%" ${jumpAttrs(eventJump(e, hasPlanRange(viewDate, s.today), s.briefs.some((x) => x.name === viewDate), `memory/briefs/${viewDate}.md`), `${e.start}-${e.end} ${e.title}${e.status ? `（${e.status}）` : ""}\n種類: ${EV_KINDS.find((k) => k.key === kind)!.label}${e.note ? `\n${e.note}` : ""}${e.meet ? `\n会議リンク: ${e.meet}` : ""}${e.links.map((l) => `\n${l.kind}: ${l.title}`).join("")}`)}><span class="tm">${esc(e.start)}</span> ${esc(e.title)}${evLinks(e)}</div>`;
 					})
 					.join("")}
-				${showNow ? `<div class="now" style="top:${hy(y(nowMin))}"><span>${hm(now)}</span></div>` : ""}
 			</div>
 			${runsHtmlBars}
+			${showNow ? `<div class="now" style="top:${hy(y(nowMin))}"><span>${hm(now)}</span></div>` : ""}
 		</div></div></div>
 		${
 			plan.events.length
