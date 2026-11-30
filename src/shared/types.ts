@@ -228,6 +228,8 @@ export type ManagerRPC = {
 			/** md カードの編集: 生の本文と更新時刻（vault 内の .md だけ）／保存（読み込み時の更新時刻と違えば上書きせず conflict） */
 			readMdRaw: { params: { path: string }; response: { ok: boolean; text: string; mtime: number; error?: string } };
 			saveMd: { params: { path: string; text: string; mtime: number }; response: { ok: boolean; mtime?: number; conflict?: boolean; error?: string } };
+			/** ターミナルの読み取りミラー用。出力の控え（生。ANSI 付き）と pty の大きさ。起動も大きさの変更もしない（見るだけ） */
+			termMirror: { params: { id: string }; response: { found: boolean; cols: number; rows: number; buffer: string } };
 			noteHeadings: { params: { name: string }; response: { found: boolean; path: string; headings: string[] } };
 			dayView: { params: { date: string }; response: { plan: DayPlan; activities: ActivitySpan[]; activityDates: string[] } };
 			/** ソース id（ターミナル id か "worker:<id>"）ごとのリンク */

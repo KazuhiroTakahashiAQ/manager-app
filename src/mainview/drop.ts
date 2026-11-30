@@ -21,6 +21,8 @@ type DropOptions = {
 	/** ダッシュボード（md ファイルを落とすとカードになる）。パスは .md のものだけ渡す */
 	board?: HTMLElement;
 	onMd?: (paths: string[], x: number, y: number) => void;
+	/** ターミナルのタブをダッシュボードへ落とした（読み取りミラーのカードにする） */
+	onTerm?: (id: string, x: number, y: number) => void;
 	/** アクティブな端末に貼る（送信しない） */
 	paste: (text: string) => void;
 	toast: (text: string) => void;
@@ -90,6 +92,8 @@ export function initDrop(o: DropOptions) {
 			e.stopPropagation();
 			if (!dt) return;
 			const toBoard = hit === o.board;
+			const termTab = toBoard ? dt.getData("application/x-manager-term") : "";
+			if (termTab) return void o.onTerm?.(termTab, e.clientX, e.clientY);
 			const at = { x: e.clientX, y: e.clientY };
 			// dataTransfer は drop の間しか読めないので、先に同期で取り出しておく
 			const files = Array.from(dt.files);

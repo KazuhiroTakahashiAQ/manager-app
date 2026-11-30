@@ -85,6 +85,10 @@ const rpc = BrowserView.defineRPC<ManagerRPC>({
 			dayView: ({ date }) => vault.dayView(date),
 			readMdRaw: ({ path }) => readMdRaw(resolve(MANAGER_DIR, ".."), path),
 			saveMd: ({ path, text, mtime }) => saveMd(resolve(MANAGER_DIR, ".."), path, text, mtime),
+			termMirror: ({ id }) => {
+				const t = hub.get(id);
+				return t ? { found: true, cols: t.cols, rows: t.rows, buffer: t.buffer } : { found: false, cols: 0, rows: 0, buffer: "" };
+			},
 			noteHeadings: ({ name }) => noteHeadings(resolve(MANAGER_DIR, ".."), name),
 			timeblocks: ({ date }) => readTimeBlocks(MANAGER_DIR, date),
 			timeblockEdit: (req) => editTimeBlock(MANAGER_DIR, req, localDate()),

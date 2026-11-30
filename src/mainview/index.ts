@@ -11,7 +11,7 @@ import { nextMode } from "./mode-cycle";
 import { PeopleTab } from "./people-tab";
 import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
 import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
-import { CARD_IDS, addCardAt, pickDrop, type Drop, autoRowHeightFolded, clearHeight, isMdId, mdId, mdPathOf, parseMdCards, removeCard, collapseTo1, contentBottom, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
+import { CARD_IDS, addCardAt, pickDrop, type Drop, isTermCardId, parseTermCards, termCardId, termIdOf, autoRowHeightFolded, clearHeight, isMdId, mdId, mdPathOf, parseMdCards, removeCard, collapseTo1, contentBottom, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
 import { assignLanes, deltaMinutes, dragRange, fmtHm, minutesFromPointer, moveRange, optionsWith, pctOfDay, rangeLabel, resizeEnd, suggestBlocks, toMin as tbMin, validate as tbValidate, type TimeBlock } from "../shared/timeblock";
@@ -193,11 +193,12 @@ function byDue(a: Item, b: Item) {
 /** カードの並び（行 × 最大 2 列のグリッド。localStorage の boardLayout。つかんで動かすのは board-dnd.ts） */
 const NARROW_PX = 900;
 let boardMd: string[] = parseMdCards(load("boardLayout")); // ドロップで開いている md のカード（絶対パス）
-const layoutIds = (): string[] => [...CARD_IDS, ...boardMd.map(mdId)];
+let boardTerms: string[] = parseTermCards(load("boardLayout")); // ドロップで開いているターミナルの読み取りミラーカード（ターミナル id）
+const layoutIds = (): string[] => [...CARD_IDS, ...boardMd.map(mdId), ...boardTerms.map(termCardId)];
 let boardLayout = parseLayout(load("boardLayout"), layoutIds());
 let boardRatios: Ratios = parseRatios(load("boardLayout"), boardLayout);
 let boardHeights: Heights = parseHeights(load("boardLayout"), boardLayout);
-const saveBoard = () => store("boardLayout", serializeLayout(boardLayout, boardRatios, boardHeights, boardMd));
+const saveBoard = () => store("boardLayout", serializeLayout(boardLayout, boardRatios, boardHeights, boardMd, boardTerms));
 let boardNarrow = false;
 let boardDragging = false;
 let boardRenderPending = false;
@@ -362,6 +363,109 @@ function syncAutoHeights() {
 		for (const s of secs) for (const ch of s.children) autoObserved.has(ch) || (autoObserved.add(ch), autoRO.observe(ch));
 	}
 }
+
+// ───────── ターミナルの読み取りミラーカード（ターミナルのタブをドロップで追加。入力なし・直近の出力だけ・クリックで本タブへ） ─────────
+// pty と同じ大きさ（cols × rows）の xterm に出力の控えを流し込み、下の十数行だけを見せる（カーソル移動を含む出力でも崩れない）。
+// ミラーは入力を受けず、pty を起動も大きさの変更もしない。盤面は描き直されるので、xterm の要素は残して差し込み直す。
+type Mirror = { term: Terminal; el: HTMLElement; cols: number; rows: number; missing: boolean };
+const mirrors = new Map<string, Mirror>();
+const mirrorLoading = new Set<string>();
+const MIRROR_VISIBLE_ROWS = 14;
+async function mirrorLoad(id: string) {
+	if (mirrorLoading.has(id)) return;
+	mirrorLoading.add(id);
+	try {
+		const r = await api.termMirror({ id });
+		let changed = false;
+		let m = mirrors.get(id);
+		if (m && (m.cols !== r.cols || m.rows !== r.rows || !r.found)) {
+			m.term.dispose();
+			m.el.remove();
+			m = undefined;
+			mirrors.delete(id);
+			changed = true;
+		}
+		if (!r.found) {
+			mirrors.set(id, { term: new Terminal({ cols: 20, rows: 2 }), el: document.createElement("div"), cols: 0, rows: 0, missing: true });
+			changed = true;
+		} else if (!m) {
+			changed = true;
+			const el = document.createElement("div");
+			el.className = "tmirror-term";
+			const term = new Terminal({ cols: r.cols, rows: r.rows, fontFamily: TERM_FONT, fontSize: 10, lineHeight: 1.15, theme: THEME, allowProposedApi: true, scrollback: 0, disableStdin: true, cursorBlink: false });
+			term.open(el);
+			term.write(r.buffer);
+			mirrors.set(id, { term, el, cols: r.cols, rows: r.rows, missing: false });
+		}
+		if (changed) renderBoard();
+	} catch {
+		// 次の更新で再試行
+	} finally {
+		mirrorLoading.delete(id);
+	}
+}
+function termCardHtml(id: string): string {
+	const t = terms.find((x) => x.id === id);
+	const m = mirrors.get(id);
+	if (!m) void mirrorLoad(id);
+	const name = t ? (t.kind === "task" ? t.title : ROLE[t.kind]) : id;
+	const cid = termCardId(id);
+	const body = !m ? '<p class="none">読み込み中…</p>' : m.missing || !t ? '<p class="none">見つからない（セッションが閉じられた）。× で閉じられる</p>' : `<div class="tmirror" data-tm="${esc(id)}" title="クリックで本タブへ"></div>`;
+	return `<section class="lowcard tmcard ${foldCls(cid)}" data-key="${esc(cid)}"><h2 data-fold="${esc(cid)}" title="${esc(id)}">${esc(name)}<span class="note">読み取り専用</span><button class="link" type="button" data-tmopen="${esc(id)}">本タブで開く</button><button class="link" type="button" data-tmclose="${esc(id)}" title="閉じる">×</button></h2><div class="fold-body">${body}</div></section>`;
+}
+/** 盤面を描き直したあと、xterm の要素を新しいカードに差し込む */
+function mountMirrors() {
+	for (const host of boardEl.querySelectorAll<HTMLElement>(".tmirror[data-tm]")) {
+		const m = mirrors.get(host.dataset["tm"]!);
+		if (m && !m.missing) host.appendChild(m.el);
+	}
+}
+// 大きさが変わっている・閉じられたかもしれないので、30 秒ごとと前面に戻ったときに読み直す
+const mirrorRefresh = () => boardTerms.forEach((id) => void mirrorLoad(id));
+setInterval(() => !boardDragging && mirrorRefresh(), 30_000);
+window.addEventListener("focus", mirrorRefresh);
+function dropTerm(id: string, x: number, y: number) {
+	const boxes = [...boardEl.querySelectorAll<HTMLElement>(".brow")]
+		.map((r) => {
+			const b = r.getBoundingClientRect();
+			return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, n: [...r.children].filter((el) => el.matches("section[data-key]")).length };
+		})
+		.filter((b) => b.n > 0);
+	const to: Drop = boardNarrow ? { kind: "new", at: 9999 } : pickDrop(boxes, x, y);
+	if (!boardTerms.includes(id)) boardTerms.push(id);
+	boardLayout = addCardAt(boardLayout, termCardId(id), to);
+	boardRatios = pruneRatios(boardRatios, boardLayout);
+	boardHeights = pruneHeights(boardHeights, boardLayout);
+	saveBoard();
+	renderBoard();
+}
+boardEl.addEventListener("click", (e) => {
+	const t = e.target as HTMLElement;
+	const close = t.closest<HTMLElement>("[data-tmclose]");
+	if (close) {
+		const id = close.dataset["tmclose"]!;
+		boardTerms = boardTerms.filter((x) => x !== id);
+		boardLayout = removeCard(boardLayout, termCardId(id));
+		const m = mirrors.get(id);
+		m?.term.dispose();
+		m?.el.remove();
+		mirrors.delete(id);
+		boardRatios = pruneRatios(boardRatios, boardLayout);
+		boardHeights = pruneHeights(boardHeights, boardLayout);
+		saveBoard();
+		return renderBoard();
+	}
+	const open = t.closest<HTMLElement>("[data-tmopen], .tmirror[data-tm]");
+	if (open) void showTerm(open.dataset["tmopen"] ?? open.dataset["tm"]!);
+});
+// ターミナルのタブをダッシュボードへドラッグできるように
+tabsEl.addEventListener("dragstart", (e) => {
+	const b = (e.target as HTMLElement).closest<HTMLElement>(".tab[data-term]");
+	if (!b || !e.dataTransfer) return;
+	e.dataTransfer.setData("application/x-manager-term", b.dataset["term"]!);
+	e.dataTransfer.setData("text/plain", `term:${b.dataset["term"]!}`);
+	e.dataTransfer.effectAllowed = "copy";
+});
 
 // ───────── md ファイルのカード（ドロップで追加。読み取り専用。表示は既存の md()、リンクは既存の流儀） ─────────
 
@@ -528,6 +632,7 @@ function renderBoard() {
 	const low = lowerHtml(s);
 	const cards: Record<string, string> = { selfmgr: selfHtml(s), gantt: ganttHtml(s), brief: low.brief, runs: runsHtml(s), running: low.running, agents: agentsHtml(s) };
 	for (const p of boardMd) cards[mdId(p)] = mdCardHtml(p);
+	for (const id of boardTerms) cards[termCardId(id)] = termCardHtml(id);
 	boardNarrow = boardEl.clientWidth > 0 && boardEl.clientWidth < NARROW_PX;
 	const rows = boardNarrow ? collapseTo1(boardLayout) : boardLayout;
 	boardEl.innerHTML = `<div class="bcols">${rows.map((r) => {
@@ -537,6 +642,7 @@ function renderBoard() {
 		const st = [two ? `grid-template-columns:${rowTemplate(ratio)}` : "", h ? `height:${h}px` : ""].filter(Boolean).join(";");
 		return `<div class="brow n${r.length}${h ? " bfix" : ""}"${st ? ` style="${st}"` : ""}>${r.map((id) => cards[id] ?? "").join("")}${two ? handleHtml(r, ratio) : ""}${heightHandleHtml(r)}</div>`;
 	}).join("")}</div>`;
+	mountMirrors();
 	syncAutoHeights();
 	fitTimelines();
 	ideasTab.setData(s.ideas, s.tasks);
@@ -2547,6 +2653,7 @@ async function showTerm(id: string) {
 function onTermData(id: string, data: string) {
 	const tv = tvs.get(id);
 	if (tv?.attached) tv.term.write(data);
+	mirrors.get(id)?.term.write(data); // ダッシュボードの読み取りミラーにも流す
 }
 
 function paste(text: string) {
@@ -2910,7 +3017,7 @@ function renderTabs() {
 			const close = t.kind === "task" ? `<span class="x" data-close="${esc(t.id)}" title="sub mgr を閉じる（タスクノートは残る）">×</span>` : "";
 			const tip = t.taskPath ?? (t.kind === "system" ? "システム改修 sub mgr（manager システム自体の改修。日をまたいでも同じ会話）" : t.kind === "self" ? "自己改善 sub mgr（self impl mgr。eod 処理・retro・改善提案。日をまたいでも同じ会話）" : "mgr（人の窓口とルーティング）");
 			const badge = t.id === currentId ? "" : workerBadge(t.id, now);
-			return `<button class="tab" type="button" style="--tab-color:${colors.get(t.id)}" data-term="${esc(t.id)}" aria-current="${t.id === currentId}" data-tip-title="${esc(t.kind === "task" ? t.title : ROLE[t.kind])}" data-tip-sub="${esc(tip)}" data-tip-wait="${t.waiting ? esc(WAIT_LABEL[t.waiting]) : ""}">${wait}${mk}<span class="tx"><span class="role">${ROLE[t.kind]}</span>${t.kind === "task" ? `<span class="label">${esc(t.title)}</span>` : ""}</span>${badge}${close}</button>`;
+			return `<button class="tab" type="button" draggable="true" style="--tab-color:${colors.get(t.id)}" data-term="${esc(t.id)}" aria-current="${t.id === currentId}" data-tip-title="${esc(t.kind === "task" ? t.title : ROLE[t.kind])}" data-tip-sub="${esc(tip)}" data-tip-wait="${t.waiting ? esc(WAIT_LABEL[t.waiting]) : ""}">${wait}${mk}<span class="tx"><span class="role">${ROLE[t.kind]}</span>${t.kind === "task" ? `<span class="label">${esc(t.title)}</span>` : ""}</span>${badge}${close}</button>`;
 		})
 		.join("");
 	tabsEl.scrollTop = keepTop;
@@ -2989,6 +3096,7 @@ initDrop({
 	dock: document.querySelector<HTMLElement>(".dock")!,
 	board: boardEl,
 	onMd: dropMd,
+	onTerm: dropTerm,
 	paste,
 	toast: (text) => toast(text),
 });

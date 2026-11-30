@@ -54,11 +54,11 @@ export function parseLayout(raw: string | null | undefined, ids: readonly string
 	return out;
 }
 
-export const serializeLayout = (layout: Layout, ratios: Ratios = {}, heights: Heights = {}, md: readonly string[] = []): string => {
+export const serializeLayout = (layout: Layout, ratios: Ratios = {}, heights: Heights = {}, md: readonly string[] = [], terms: readonly string[] = []): string => {
 	const rows = normalize(layout);
 	const pr = pruneRatios(ratios, rows);
 	const ph = pruneHeights(heights, rows);
-	return JSON.stringify({ v: 2, rows, ...(Object.keys(pr).length ? { ratios: pr } : {}), ...(Object.keys(ph).length ? { heights: ph } : {}), ...(md.length ? { md } : {}) });
+	return JSON.stringify({ v: 2, rows, ...(Object.keys(pr).length ? { ratios: pr } : {}), ...(Object.keys(ph).length ? { heights: ph } : {}), ...(md.length ? { md } : {}), ...(terms.length ? { terms } : {}) });
 };
 
 /** 置き先。new: 行 at の位置に 1 枚だけの新しい行を作る / join: 行 row（1 枚だけの行）の左か右に入る */
@@ -248,3 +248,22 @@ export function addCardAt(layout: Layout, id: string, to: Drop): Layout {
 
 /** カードを消す（空になった行も消える） */
 export const removeCard = (layout: Layout, id: string): Layout => normalize(layout.map((r) => r.filter((x) => x !== id)));
+
+// ───────── ターミナルの読み取りミラーカード（ドロップで追加。入力なし） ─────────
+// カード ID は `term:<ターミナル id>`。開いているターミナルの id の一覧は保存値の terms に持つ（md の一覧と同じ流儀）。
+
+export const TERM_PREFIX = "term:";
+export const termCardId = (id: string): string => `${TERM_PREFIX}${id}`;
+export const isTermCardId = (id: string): boolean => id.startsWith(TERM_PREFIX);
+export const termIdOf = (cardId: string): string => cardId.slice(TERM_PREFIX.length);
+
+/** 保存値 → 開いているターミナルカードの id（重複・空・長すぎるものは捨てる） */
+export function parseTermCards(raw: string | null | undefined): string[] {
+	try {
+		const v = raw ? (JSON.parse(raw) as { terms?: unknown }) : null;
+		const m = v && typeof v === "object" && !Array.isArray(v) ? v.terms : null;
+		return Array.isArray(m) ? [...new Set(m.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 300))] : [];
+	} catch {
+		return [];
+	}
+}

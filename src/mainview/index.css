@@ -3828,3 +3828,22 @@ body.dnd-active .dock {
 	gap: 8px;
 	margin-top: 6px;
 }
+
+/* ターミナルの読み取りミラーカード（pty と同じ大きさの xterm の下の十数行だけを見せる。入力なし） */
+.tmcard .tmirror {
+	position: relative;
+	height: calc(14 * 1.15 * 10px * 1.25 + 8px);
+	overflow: hidden;
+	cursor: pointer;
+	background: var(--paper);
+	border-radius: 4px;
+}
+.tmcard .tmirror .tmirror-term {
+	position: absolute;
+	left: 4px;
+	bottom: 4px;
+	pointer-events: none;
+}
+.tmcard h2 .link {
+	margin-left: 8px;
+}

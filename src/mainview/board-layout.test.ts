@@ -256,3 +256,35 @@ describe("md カード", () => {
 		expect(removeCard([["a", mdId(p)]], mdId(p))).toEqual([["a"]]);
 	});
 });
+
+import { isTermCardId, parseTermCards, termCardId, termIdOf } from "./board-layout";
+
+describe("ターミナルの読み取りミラーカード", () => {
+	test("ID は term:<ターミナル id>。往復できる", () => {
+		const id = "task:tasks/ウェビナー開催.md";
+		expect(termCardId(id)).toBe(`term:${id}`);
+		expect(isTermCardId(termCardId(id))).toBe(true);
+		expect(isTermCardId("md:/a.md")).toBe(false);
+		expect(termIdOf(termCardId(id))).toBe(id);
+	});
+	test("保存値の terms は重複・空・不正を捨てて読む。無い旧い値は空", () => {
+		expect(parseTermCards('{"v":2,"rows":[],"terms":["main","main","",3,"system"]}')).toEqual(["main", "system"]);
+		expect(parseTermCards('{"v":2,"rows":[["a"]]}')).toEqual([]);
+		expect(parseTermCards("{")).toEqual([]);
+		expect(parseTermCards("[]")).toEqual([]);
+	});
+	test("serialize に terms が入り、並びに同じ ID が残って読み戻せる。md と併存できる", () => {
+		const layout = [["a"], [termCardId("main")]];
+		const raw = serializeLayout(layout, {}, {}, [], ["main"]);
+		expect(JSON.parse(raw).terms).toEqual(["main"]);
+		expect(parseLayout(raw, ["a", termCardId("main")])).toEqual(layout);
+		expect(JSON.parse(serializeLayout(layout)).terms).toBeUndefined();
+		expect(parseTermCards(serializeLayout(layout, {}, {}, ["/x.md"], ["main"]))).toEqual(["main"]);
+	});
+	test("追加・閉じる・再ドロップ（addCardAt / removeCard は md と共通）", () => {
+		const l = addCardAt([["a"], ["b"]], termCardId("main"), { kind: "join", row: 0, side: "right" });
+		expect(l).toEqual([["a", termCardId("main")], ["b"]]);
+		expect(addCardAt(l, termCardId("main"), { kind: "new", at: 5 })).toEqual([["a"], ["b"], [termCardId("main")]]);
+		expect(removeCard(l, termCardId("main"))).toEqual([["a"], ["b"]]);
+	});
+});
