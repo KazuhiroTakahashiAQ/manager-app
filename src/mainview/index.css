@@ -3946,3 +3946,15 @@ body.dnd-active .dock {
 	justify-content: space-between;
 	margin-top: 8px;
 }
+
+/* 縦タブの領域を隠す（既定）。開閉は dock-head の「タブ」。mgr GUI のバッジで待ち・失敗は見える */
+.dock.vtabs-off {
+	--vtabs-w: 0px;
+}
+.dock.vtabs-off .vtabs,
+.dock.vtabs-off .vtabs-grip {
+	display: none;
+}
+#vtabs-toggle[aria-pressed="true"] {
+	color: var(--focus);
+}

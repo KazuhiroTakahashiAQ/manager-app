@@ -234,6 +234,9 @@ export type ManagerRPC = {
 			/** 人への構造化した問い（state/ui/ask-*.json）の open の一覧と回答（回答は handoff の経路でそのセッションに人の発言として貼る） */
 			asks: { params: {}; response: Ask[] };
 			askAnswer: { params: { id: string; answer: string }; response: { ok: boolean; error?: string } };
+			/** 外部書き込みの承認台帳（vault の state/approvals/ledger.json）の一覧と、1 件の取り消し（mgr GUI の承認表示） */
+			approvals: { params: {}; response: { id: string; service: string; approvedAt: string; expiresAt: string; tool: string; target: string }[] };
+			approvalRevoke: { params: { id: string }; response: { ok: boolean } };
 			noteHeadings: { params: { name: string }; response: { found: boolean; path: string; headings: string[] } };
 			dayView: { params: { date: string }; response: { plan: DayPlan; activities: ActivitySpan[]; activityDates: string[] } };
 			/** ソース id（ターミナル id か "worker:<id>"）ごとのリンク */
@@ -291,7 +294,7 @@ export type ManagerRPC = {
 			linksChanged: Record<string, LinkInfo[]>;
 			/**
 			 * セッション間メッセージ（state/ui/handoff-*.json）を届けた。
-			 * focus は mgr からタスクの sub mgr への引き継ぎ（従来どおりタブを前に出す）。それ以外は知らせるだけ。
+			 * 引き継ぎを届けたら知らせるだけで、タブは前に出さない（人は mgr の画面に専念する。focus は互換のため残すが使わない）。
 			 */
 			handoff: { id: string; title: string; from: string; focus: boolean };
 			/** アプリが mgr に声かけの合図を送った */

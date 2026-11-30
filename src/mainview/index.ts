@@ -7,7 +7,9 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { initDrop } from "./drop";
 import { FileTab } from "./file-tab";
 import { registerPathLinks } from "./term-links";
-import { nextMode } from "./mode-cycle";
+import { nextMode, type Mode } from "./mode-cycle";
+import { MgrGui } from "./mgr-gui";
+import type { ApprovalEntry } from "./mgr-gui-model";
 import { PeopleTab } from "./people-tab";
 import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
 import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
@@ -67,13 +69,10 @@ const rpc = Electroview.defineRPC<ManagerRPC>({
 				renderBoard();
 			},
 			handoff: ({ id, title, from, focus }) => {
-				// mgr からタスクの sub mgr への引き継ぎ・指示は、受け渡し先を前に出す（従来どおり）
-				if (focus) {
-					void showTerm(id);
-					toast(`「${title}」の sub mgr に渡した`);
-					return;
-				}
-				// それ以外（sub mgr から mgr への報告、システム改修 sub mgr への依頼など）は人の画面を奪わず知らせるだけ
+				// 引き継ぎは静かに届ける（人は mgr の画面に専念する。タブは前に出さない）。知らせは toast と GUI の辺の動き
+				handoffFlow[id] = Date.now();
+				refreshGui();
+				if (focus) return toast(`「${title}」の sub mgr に渡した`);
 				toast(`${from} から「${title}」に届いた`, () => void showTerm(id));
 			},
 			nudged: ({ summary }) => {
@@ -138,6 +137,8 @@ let terms: TermInfo[] = [];
 /** 人への構造化した問い（open）。縦タブの「!」と回答ポップに出す */
 let asks: Ask[] = [];
 let askPop: { termId: string; index: number } | null = null;
+/** ターミナル id → handoff を届けた時刻（mgr GUI の辺に点を流す） */
+const handoffFlow: Record<string, number> = {};
 let currentId = "main";
 let current: Doc | null = null;
 let briefDoc: Doc | null = null;
@@ -2540,6 +2541,71 @@ fileEl.hidden = true;
 stackEl.appendChild(fileEl);
 const fileTab = new FileTab(fileEl, api);
 
+// ───────── mgr 専用 GUI（関係図）。mgr のタブだけが持ち、⌘J の先頭（GUI → Claude → Shell → File）。判定は mgr-gui-model.ts ─────────
+let mgrClaude = load("mgrClaude") === "1"; // mgr で Claude（ターミナル）を選んでいる（既定は GUI）
+let approvals: ApprovalEntry[] = [];
+const mgrGuiEl = document.createElement("div");
+mgrGuiEl.hidden = true;
+stackEl.appendChild(mgrGuiEl);
+const mgrGui = new MgrGui(mgrGuiEl, {
+	answer: async (id, text, termId) => {
+		const r = await api.askAnswer({ id, answer: text });
+		if (!r.ok) toast(`回答できなかった: ${r.error ?? ""}`);
+		else if (termId) handoffFlow[termId] = Date.now();
+		return r.ok;
+	},
+	openTab: (termId) => {
+		if (termId === "main") void setMode("claude");
+		else void showTerm(termId);
+	},
+	sendMgr: (text) => {
+		post.termInput({ id: "main", data: text });
+		setTimeout(() => post.termInput({ id: "main", data: "\r" }), 60);
+		toast("mgr に送った");
+	},
+	revoke: async (id) => {
+		const r = await api.approvalRevoke({ id });
+		void loadApprovals();
+		return r.ok;
+	},
+});
+/** 画面の表示（mgr = GUI / Claude / Shell / File、ほかのタブ = Claude / Shell / File） */
+function modeOf(id: string): Mode {
+	if (fileOn.has(id)) return "file";
+	if (shellOn.has(id)) return "shell";
+	return id === "main" && !mgrClaude ? "gui" : "claude";
+}
+async function loadApprovals() {
+	try {
+		approvals = await api.approvals({});
+	} catch {
+		approvals = [];
+	}
+	refreshGui();
+}
+/** GUI が見えているときだけ、いまの状態で描き直す */
+function refreshGui() {
+	if (mgrGuiEl.hidden || !state) return;
+	const s = state;
+	const progress: Record<string, number> = {};
+	for (const r of wbsRows(s)) progress[r.t.path] = rowPlan(r.t, r.children, s.today, s.today, 1).progress;
+	mgrGui.update({
+		terms,
+		workers,
+		asks,
+		jobs: s.jobs.map((j) => ({ name: j.name, title: fm(j, "title"), fm: j.fm })),
+		tasks: s.tasks.map((t) => ({ path: t.path, name: t.name, fm: t.fm })),
+		progress,
+		now: new Date(),
+		flow: handoffFlow,
+		approvals,
+	});
+}
+setInterval(() => {
+	refreshGui();
+}, 5000);
+setInterval(() => !mgrGuiEl.hidden && void loadApprovals(), 30_000);
+
 function ensureShellTV(id: string): ShellTV {
 	let tv = shellTvs.get(id);
 	if (tv) return tv;
@@ -2580,11 +2646,18 @@ function ensureShellTV(id: string): ShellTV {
 /** 今のタブの表示（claude / シェル）を反映する。初めてシェルを出すときだけ起動を頼む */
 async function applyMode() {
 	const id = currentId;
-	const on = shellOn.has(id);
-	const files = fileOn.has(id);
-	for (const [tid, tv] of tvs) tv.el.hidden = files || on || tid !== id;
+	const mode = modeOf(id);
+	const on = mode === "shell";
+	const files = mode === "file";
+	const gui = mode === "gui";
+	for (const [tid, tv] of tvs) tv.el.hidden = files || on || gui || tid !== id;
 	for (const [tid, tv] of shellTvs) tv.el.hidden = files || !on || tid !== id;
 	fileEl.hidden = !files;
+	mgrGuiEl.hidden = !gui;
+	if (gui) {
+		refreshGui();
+		void loadApprovals();
+	}
 	if (!files) void fileTab.closeQuickLook();
 	if (files) {
 		await fileTab.show(id);
@@ -2600,7 +2673,7 @@ async function applyMode() {
 			tv.term.write(buffer);
 		}
 		if (shellOn.has(id) && currentId === id) tv.term.focus();
-	} else {
+	} else if (!gui) {
 		const tv = tvs.get(id);
 		if (tv) tv.el.hidden = false;
 		fitCurrent();
@@ -2610,11 +2683,18 @@ async function applyMode() {
 	renderModes();
 }
 
-function setMode(mode: "claude" | "shell" | "file"): Promise<void> {
+/** persist=false は、貼り付けなどでターミナルを見せるための一時的な切り替え（mgr の既定の GUI を覚え直さない） */
+function setMode(mode: Mode, persist = true): Promise<void> {
 	shellOn.delete(currentId);
 	fileOn.delete(currentId);
 	if (mode === "shell") shellOn.add(currentId);
 	if (mode === "file") fileOn.add(currentId);
+	if (currentId === "main" && persist && (mode === "gui" || mode === "claude")) {
+		mgrClaude = mode === "claude";
+		store("mgrClaude", mgrClaude ? "1" : "0");
+	}
+	if (currentId === "main" && !persist && mode === "claude") mgrClaude = true;
+	if (mode === "gui" && currentId !== "main") return setMode("claude", persist);
 	return applyMode();
 }
 
@@ -2629,16 +2709,19 @@ function setShell(on: boolean) {
 }
 
 function renderModes() {
-	const on = shellOn.has(currentId);
-	const files = fileOn.has(currentId);
+	const m = modeOf(currentId);
+	const on = m === "shell";
+	const files = m === "file";
+	const hasGui = currentId === "main";
 	modesEl.innerHTML =
-		`<button type="button" class="mode" data-mode="claude" aria-current="${!on && !files}" title="Claude（⌘J で Claude → Shell → File の順に切り替え）">Claude</button>` +
+		(hasGui ? `<button type="button" class="mode" data-mode="gui" aria-current="${m === "gui"}" title="関係図（mgr 専用。⌘J で GUI → Claude → Shell → File の順に切り替え）">GUI</button>` : "") +
+		`<button type="button" class="mode" data-mode="claude" aria-current="${m === "claude"}" title="Claude（⌘J で次へ）">Claude</button>` +
 		`<button type="button" class="mode" data-mode="shell" aria-current="${on}" title="このタブの Shell（⌘J で次へ）">Shell</button>` +
 		`<button type="button" class="mode" data-mode="file" aria-current="${files}" title="claude の cwd 起点のファイル一覧（⌘J で次へ。Space でプレビュー）">File</button>`;
 }
 modesEl.addEventListener("click", (e) => {
 	const b = (e.target as HTMLElement).closest<HTMLElement>("[data-mode]");
-	if (b) setMode(b.dataset.mode as "claude" | "shell" | "file");
+	if (b) void setMode(b.dataset.mode as Mode);
 });
 
 async function showTerm(id: string) {
@@ -2654,7 +2737,8 @@ async function showTerm(id: string) {
 		tv.attached = true;
 	}
 	post.termFocus({ id });
-	if (!shellOn.has(id) && !fileOn.has(id)) tv.term.focus();
+	if (modeOf(id) === "claude") tv.term.focus();
+	if (id !== "main") setVtabs(false, false); // sub mgr のタブを開いたときは、戻れるように縦タブを出す（覚えない）
 	renderTabs();
 	renderFoot();
 	renderBoard();
@@ -2667,7 +2751,7 @@ function onTermData(id: string, data: string) {
 }
 
 function paste(text: string) {
-	if (shellOn.has(currentId) || fileOn.has(currentId)) setShell(false); // claude に貼る
+	if (modeOf(currentId) !== "claude") void setMode("claude", false); // claude に貼る
 	const tv = tvs.get(currentId);
 	if (!tv) return;
 	tv.term.paste(text);
@@ -2676,7 +2760,7 @@ function paste(text: string) {
 
 /** 1 行打って Enter（スラッシュコマンド用） */
 function typeLine(text: string) {
-	if (shellOn.has(currentId) || fileOn.has(currentId)) setShell(false);
+	if (modeOf(currentId) !== "claude") void setMode("claude", false);
 	post.termInput({ id: currentId, data: text });
 	setTimeout(() => post.termInput({ id: currentId, data: "\r" }), 60);
 	tvs.get(currentId)?.term.focus();
@@ -2749,6 +2833,7 @@ function focusArea(area: "board" | "term") {
 	lastArea = area;
 	appEl.dataset.focus = area;
 	if (area === "term") {
+		if (modeOf(currentId) === "gui") return void mgrGuiEl.querySelector<HTMLInputElement>(".mg-ci")?.focus();
 		(shellOn.has(currentId) ? shellTvs : tvs).get(currentId)?.term.focus();
 		return;
 	}
@@ -2791,7 +2876,7 @@ document.addEventListener(
 		} else if (cmd && !e.shiftKey && e.code === "BracketRight") {
 			focusArea("term");
 		} else if (cmd && !e.shiftKey && e.code === "KeyJ") {
-			void setMode(nextMode(fileOn.has(currentId) ? "file" : shellOn.has(currentId) ? "shell" : "claude"));
+			void setMode(nextMode(modeOf(currentId), currentId === "main"));
 		} else return;
 		e.preventDefault();
 		e.stopPropagation();
@@ -2877,6 +2962,20 @@ splitter.addEventListener("dblclick", () => {
 	requestAnimationFrame(fitCurrent);
 });
 applyLayout();
+
+// 縦タブの領域は基本隠す（既定）。ヘッダーの「タブ」で開閉し、状態は localStorage の vtabsHidden に覚える。
+// 隠れている間も、ask の「!」と件数・待ち・失敗は GUI 側のバッジで見える。
+let vtabsHidden = load("vtabsHidden") !== "0";
+function setVtabs(hidden: boolean, persist = true) {
+	if (hidden === vtabsHidden && persist === false) return;
+	vtabsHidden = hidden;
+	if (persist) store("vtabsHidden", hidden ? "1" : "0");
+	document.querySelector<HTMLElement>(".dock")?.classList.toggle("vtabs-off", hidden);
+	document.querySelector<HTMLElement>("#vtabs-toggle")?.setAttribute("aria-pressed", String(!hidden));
+	requestAnimationFrame(fitCurrent);
+}
+document.querySelector("#vtabs-toggle")?.addEventListener("click", () => setVtabs(!vtabsHidden));
+setVtabs(vtabsHidden);
 
 // ───────── 縦タブの幅（左端のドラッグ。localStorage の vtabsW）とツールチップ ─────────
 
@@ -3087,6 +3186,7 @@ tabsEl.addEventListener("click", (e) => {
 }, true);
 
 function renderTabs() {
+	refreshGui();
 	const now = Date.now();
 	const colors = tabColors();
 	const keepTop = tabsEl.scrollTop;

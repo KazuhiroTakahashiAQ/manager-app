@@ -6,6 +6,7 @@
 		<title>manager</title>
 		<link rel="stylesheet" href="xterm.css" />
 		<link rel="stylesheet" href="index.css" />
+		<link rel="stylesheet" href="mgr-gui.css" />
 	</head>
 	<body>
 		<div class="app" id="app">
@@ -39,6 +40,7 @@
 				<header class="dock-head electrobun-webkit-app-region-drag">
 					<nav class="modes electrobun-webkit-app-region-no-drag" id="modes" aria-label="Claude と Shell の切り替え"></nav>
 					<span class="spacer"></span>
+					<button class="quiet electrobun-webkit-app-region-no-drag" id="vtabs-toggle" type="button" aria-pressed="false" title="縦タブ（sub mgr・システムなど）を開閉">タブ</button>
 				</header>
 				<nav class="wstrip" id="wstrip" aria-label="このタブの worker" hidden></nav>
 				<div class="stack" id="stack"></div>

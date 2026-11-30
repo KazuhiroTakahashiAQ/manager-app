@@ -21,6 +21,7 @@ export default {
 		copy: {
 			"src/mainview/index.html": "views/mainview/index.html",
 			"src/mainview/index.css": "views/mainview/index.css",
+			"src/mainview/mgr-gui.css": "views/mainview/mgr-gui.css",
 			"node_modules/@xterm/xterm/css/xterm.css": "views/mainview/xterm.css",
 		},
 		mac: {

@@ -28,13 +28,13 @@ export function projectRootFrom(
 
 /**
  * 変更されたファイル（src からの相対パス）が画面にどう効くか。
- * index.html / index.css はそのまま写す（electrobun.config.ts の copy と同じ）。
+ * index.html / index.css / mgr-gui.css はそのまま写す（electrobun.config.ts の copy と同じ）。
  * ts は画面のバンドルを作り直す。テスト・その他は無視（null）。
  */
 export function classifyChange(relFromSrc: string): ChangeKind | null {
 	const p = relFromSrc.split(sep).join("/");
 	if (/\.test\.tsx?$/.test(p) || /(^|\/)\./.test(p)) return null;
-	if (p === "mainview/index.html" || p === "mainview/index.css") return "copy";
+	if (p === "mainview/index.html" || p === "mainview/index.css" || p === "mainview/mgr-gui.css") return "copy";
 	if (/^(mainview|shared)\/.+\.(ts|tsx)$/.test(p)) return "bundle";
 	return null;
 }
@@ -86,7 +86,7 @@ export function startDevReload(opts: Options): { dispose(): void } | null {
 		pending = new Set();
 		try {
 			if (kinds.has("copy")) {
-				for (const f of ["index.html", "index.css"]) copyFileSync(join(src, "mainview", f), join(viewsDir, f));
+				for (const f of ["index.html", "index.css", "mgr-gui.css"]) copyFileSync(join(src, "mainview", f), join(viewsDir, f));
 			}
 			if (kinds.has("bundle")) {
 				const result = await Bun.build({

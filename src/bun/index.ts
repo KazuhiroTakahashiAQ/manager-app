@@ -22,6 +22,7 @@ import { readSettings } from "./settings";
 import { defaultHubDeps, ensureHub, hubState } from "./sheethub";
 import { projectDir, readWorkers } from "./workers";
 import { answerAsk, listAsks, sweepAsks } from "./ask";
+import { readApprovals, revokeApproval } from "./approvals";
 import { editTimeBlock, readTimeBlocks } from "./dailynote";
 import { noteHeadings } from "./notes";
 import { readMdRaw, saveMd } from "./mdsave";
@@ -96,6 +97,8 @@ const rpc = BrowserView.defineRPC<ManagerRPC>({
 				pushAsks();
 				return r;
 			},
+			approvals: () => readApprovals(MANAGER_DIR),
+			approvalRevoke: ({ id }) => ({ ok: revokeApproval(MANAGER_DIR, id) }),
 			noteHeadings: ({ name }) => noteHeadings(resolve(MANAGER_DIR, ".."), name),
 			timeblocks: ({ date }) => readTimeBlocks(MANAGER_DIR, date),
 			timeblockEdit: (req) => editTimeBlock(MANAGER_DIR, req, localDate()),

@@ -1,0 +1,367 @@
+/* mgr 専用 GUI（関係図）のスタイル。見た目は後から直しやすいよう、このファイルに分けてある。色は変数で一括。 */
+.mgrgui {
+	--mg-bg: #14191d;
+	--mg-panel: #1b2126;
+	--mg-ink: #e3e7ea;
+	--mg-mute: #98a1aa;
+	--mg-line: #2b3339;
+	--mg-accent: #6fb7d1;
+	--mg-run: #6ea2f0;
+	--mg-wait: #e8b24a;
+	--mg-ok: #5fb383;
+	--mg-bad: #e27560;
+	--mg-idle: #7d8791;
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+	background: var(--mg-bg);
+	color: var(--mg-ink);
+	font-size: 12px;
+}
+.mgrgui[hidden] {
+	display: none;
+}
+.mg-bar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 7px 10px;
+	border-bottom: 1px solid var(--mg-line);
+	position: relative;
+}
+.mg-sp {
+	flex: 1;
+}
+.mg-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 9px 2px 6px;
+	border: 1px solid var(--mg-line);
+	border-radius: 999px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+.mg-chip svg {
+	width: 14px;
+	height: 14px;
+}
+button.mg-chip {
+	cursor: pointer;
+}
+.mg-chip.hot {
+	border-color: var(--mg-wait);
+	color: var(--mg-wait);
+}
+.mg-chip.hot[data-n="0"],
+.mg-chip.zero {
+	border-color: var(--mg-line);
+	color: var(--mg-mute);
+}
+.mg-chip.bad:not(.zero) {
+	border-color: var(--mg-bad);
+	color: var(--mg-bad);
+}
+.mg-chip.ap {
+	font-weight: 500;
+	padding-left: 9px;
+}
+.g-run .gl { stroke: var(--mg-run); }
+.g-wait .gl { stroke: var(--mg-wait); }
+.g-ok .gl { stroke: var(--mg-ok); }
+.g-bad .gl { stroke: var(--mg-bad); }
+.g-idle .gl { stroke: var(--mg-idle); }
+.mgrgui .gl {
+	fill: none;
+	stroke-width: 2.2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.mg-pop {
+	position: absolute;
+	right: 10px;
+	top: 38px;
+	z-index: 5;
+	width: 320px;
+	background: var(--mg-panel);
+	border: 1px solid var(--mg-line);
+	border-radius: 8px;
+	padding: 6px 10px;
+}
+.mg-pop[hidden] {
+	display: none;
+}
+.mg-ap {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 0;
+}
+.mg-ap > div {
+	flex: 1;
+}
+.mg-ap span {
+	color: var(--mg-mute);
+}
+.mg-ap button {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 1px solid var(--mg-line);
+	border-radius: 6px;
+	padding: 2px 8px;
+	cursor: pointer;
+}
+.mg-ap button.arm {
+	border-color: var(--mg-bad);
+	color: var(--mg-bad);
+}
+.mg-stage {
+	flex: 1;
+	min-height: 0;
+	position: relative;
+	overflow-y: auto;
+}
+.mg-graph {
+	width: 100%;
+	display: block;
+}
+.mg-graph text {
+	font-family: inherit;
+}
+.mg-node {
+	cursor: pointer;
+}
+.mg-body {
+	fill: var(--mg-panel);
+	stroke: var(--mg-line);
+	stroke-width: 1.6;
+}
+.mg-node:hover .mg-body {
+	stroke: var(--mg-accent);
+}
+.mg-node.sel .mg-body {
+	stroke: var(--mg-accent);
+	stroke-width: 3;
+}
+.mg-lb {
+	fill: var(--mg-ink);
+	font-size: 11px;
+	text-anchor: middle;
+}
+.mg-fold {
+	fill: var(--mg-mute);
+	font-size: 13px;
+	text-anchor: middle;
+}
+.mg-ring-bg {
+	fill: none;
+	stroke: var(--mg-line);
+	stroke-width: 4;
+}
+.mg-ring {
+	fill: none;
+	stroke-width: 4;
+	stroke-linecap: round;
+	transform: rotate(-90deg);
+}
+.st-run .mg-ring { stroke: var(--mg-run); }
+.st-wait .mg-ring { stroke: var(--mg-wait); }
+.st-ok .mg-ring { stroke: var(--mg-ok); }
+.st-bad .mg-ring { stroke: var(--mg-bad); }
+.st-run .gl { stroke: var(--mg-run); }
+.st-wait .gl { stroke: var(--mg-wait); }
+.st-ok .gl { stroke: var(--mg-ok); }
+.st-bad .gl { stroke: var(--mg-bad); }
+.st-idle .gl { stroke: var(--mg-idle); }
+.mg-pulse {
+	fill: none;
+	stroke: var(--mg-wait);
+	stroke-width: 3;
+	animation: mg-pulse 1.6s ease-out infinite;
+	transform-origin: center;
+	transform-box: fill-box;
+}
+@keyframes mg-pulse {
+	0% { opacity: 0.8; transform: scale(1); }
+	100% { opacity: 0; transform: scale(1.55); }
+}
+.mgrgui .spin {
+	animation: mg-spin 1.4s linear infinite;
+	transform-origin: center;
+	transform-box: fill-box;
+}
+@keyframes mg-spin {
+	to { transform: rotate(360deg); }
+}
+.mg-badge { fill: var(--mg-wait); }
+.mg-badge-t {
+	fill: #1b2126;
+	font-size: 10px;
+	font-weight: 700;
+	text-anchor: middle;
+}
+.mg-edge {
+	fill: none;
+	stroke: var(--mg-line);
+	stroke-width: 1.6;
+}
+.mg-edge.wait { stroke: var(--mg-wait); stroke-dasharray: 5 4; }
+.mg-edge.ask { stroke: var(--mg-run); opacity: 0.7; }
+.mg-edge.faint { opacity: 0.5; }
+.mg-edge.flow {
+	stroke: var(--mg-accent);
+	stroke-width: 2.4;
+	stroke-dasharray: 1 7;
+	stroke-linecap: round;
+	opacity: 1;
+	animation: mg-flow 0.9s linear infinite;
+}
+@keyframes mg-flow {
+	to { stroke-dashoffset: -8; }
+}
+/* ノードを押したときだけのカード */
+.mg-card {
+	position: sticky;
+	bottom: 8px;
+	margin: 0 10px 8px;
+	background: var(--mg-panel);
+	border: 1px solid var(--mg-line);
+	border-top: 4px solid var(--mg-accent);
+	border-radius: 12px;
+	padding: 9px 12px;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.mg-card[hidden] {
+	display: none;
+}
+.mg-card.st-wait { border-top-color: var(--mg-wait); }
+.mg-card.st-bad { border-top-color: var(--mg-bad); }
+.mg-card.st-run { border-top-color: var(--mg-run); }
+.mc-top {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.mc-top svg {
+	width: 20px;
+	height: 20px;
+	flex: none;
+}
+.mc-t {
+	flex: 1;
+	font-weight: 600;
+}
+.mc-x,
+.mc-more {
+	border: 0;
+	background: none;
+	color: var(--mg-mute);
+	font: inherit;
+	cursor: pointer;
+	padding: 0;
+}
+.mc-x { font-size: 16px; line-height: 1; }
+.mc-more { margin-top: 6px; color: var(--mg-accent); }
+.mc-q { margin: 5px 0 7px; }
+.mute { color: var(--mg-mute); }
+.mc-opts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 7px;
+}
+.mc-opt {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 1px solid var(--mg-line);
+	border-radius: 8px;
+	padding: 4px 11px;
+	cursor: pointer;
+}
+.mc-opt:hover { border-color: var(--mg-accent); }
+.mc-opt.rec { border-color: var(--mg-ok); }
+.mc-free {
+	display: flex;
+	gap: 6px;
+}
+.mc-free input {
+	flex: 1;
+	font: inherit;
+	color: var(--mg-ink);
+	background: var(--mg-bg);
+	border: 1px solid var(--mg-line);
+	border-radius: 8px;
+	padding: 4px 8px;
+}
+.mc-free button,
+.mc-nav button {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 1px solid var(--mg-line);
+	border-radius: 8px;
+	padding: 3px 10px;
+	cursor: pointer;
+}
+.mc-detail {
+	display: none;
+	margin-top: 6px;
+	padding-top: 6px;
+	border-top: 1px solid var(--mg-line);
+	color: var(--mg-mute);
+	white-space: pre-wrap;
+}
+.mc-detail.show { display: block; }
+.mc-nav {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-top: 8px;
+	color: var(--mg-mute);
+}
+.mc-dots {
+	display: flex;
+	gap: 5px;
+}
+.mc-dots i {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--mg-line);
+}
+.mc-dots i.on { background: var(--mg-ok); }
+.mc-dots i.now { background: var(--mg-run); animation: mg-blink 1s infinite; }
+@keyframes mg-blink { 50% { opacity: 0.3; } }
+/* 下端: mgr への入力 */
+.mg-chat {
+	display: flex;
+	gap: 6px;
+	padding: 6px 10px 10px;
+	border-top: 1px solid var(--mg-line);
+}
+.mg-ci {
+	flex: 1;
+	font: inherit;
+	color: var(--mg-ink);
+	background: var(--mg-bg);
+	border: 1px solid var(--mg-line);
+	border-radius: 18px;
+	padding: 6px 12px;
+}
+.mg-cs {
+	border: 0;
+	background: var(--mg-accent);
+	color: #10181c;
+	border-radius: 18px;
+	padding: 0 14px;
+	cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+	.mgrgui * { animation: none !important; }
+}

@@ -26,6 +26,7 @@ describe("classifyChange", () => {
 	test("index.html / index.css は写すだけ", () => {
 		expect(classifyChange("mainview/index.html")).toBe("copy");
 		expect(classifyChange("mainview/index.css")).toBe("copy");
+		expect(classifyChange("mainview/mgr-gui.css")).toBe("copy");
 	});
 
 	test("画面と共有の ts はバンドルし直す", () => {
