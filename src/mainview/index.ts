@@ -35,6 +35,8 @@ import { assignSlots, fixedColor, slotColor } from "./tab-color";
 import { VTABS_DEFAULT, WAIT_LABEL, clampVtabsW, parseVtabsW, tipPosition, vtabsWFromPointer } from "./vtabs";
 import { MIN_SIZE, clampRatio, gridFlex, ratioFromPointer } from "./layout";
 import { isEditableMd } from "../shared/mdedit";
+import { askTermId } from "../shared/ask";
+import type { Ask } from "../shared/ask";
 import { absDocPath, docLabel, dynamicDocTabs, isMdTabPath } from "./doc-tabs";
 import { SHEET_LABEL, SHEET_TAB, type SheetState, sheetHtml, sheetZoomMessage, sheetZoomStep, shouldRefreshSheet } from "./sheet-tab";
 import { RELOAD_KEY, decodeReloadState, encodeReloadState, pickTerm } from "./reload-state";
@@ -50,6 +52,11 @@ const rpc = Electroview.defineRPC<ManagerRPC>({
 			termData: ({ id, data }) => onTermData(id, data),
 			shellData: ({ id, data }) => shellTvs.get(id)?.term.write(data),
 			termsChanged: (list) => onTerms(list),
+			asksChanged: (list) => {
+				asks = list;
+				renderTabs();
+				if (askPop) renderAskPop();
+			},
 			workersChanged: (list) => {
 				workers = list;
 				renderTabs();
@@ -128,6 +135,9 @@ let termFontSize = Number(load("termFontSize")) || DEFAULT_FONT_SIZE;
 
 let state: VaultState | null = null;
 let terms: TermInfo[] = [];
+/** 人への構造化した問い（open）。縦タブの「!」と回答ポップに出す */
+let asks: Ask[] = [];
+let askPop: { termId: string; index: number } | null = null;
 let currentId = "main";
 let current: Doc | null = null;
 let briefDoc: Doc | null = null;
@@ -3004,6 +3014,78 @@ function syncSelTab() {
 tabsEl.addEventListener("scroll", syncSelTab);
 window.addEventListener("resize", syncSelTab);
 
+/** 縦タブの「!」から開く回答ポップ（質問・選択肢・自由回答）。回答は handoff の経路でそのセッションに人の発言として貼る */
+const askPopEl = document.createElement("div");
+askPopEl.className = "askpop";
+askPopEl.hidden = true;
+document.body.appendChild(askPopEl);
+function renderAskPop() {
+	if (!askPop) return void (askPopEl.hidden = true);
+	const list = asks.filter((a) => askTermId(a.from) === askPop!.termId);
+	if (!list.length) {
+		askPop = null;
+		return void (askPopEl.hidden = true);
+	}
+	askPop.index = Math.min(askPop.index, list.length - 1);
+	const a = list[askPop.index]!;
+	const t = terms.find((x) => x.id === askPop!.termId);
+	askPopEl.innerHTML = `<div class="ap-h"><b>${esc(t ? (t.kind === "task" ? t.title : ROLE[t.kind]) : a.from)}</b>${a.inferred ? '<span class="ap-inf" title="書き忘れを自動で拾った問い">推定</span>' : ""}<span class="ap-n">${list.length > 1 ? `${askPop.index + 1} / ${list.length}` : ""}</span><button class="ap-x" data-apx type="button" title="閉じる">×</button></div>
+		<p class="ap-q">${esc(a.question)}</p>
+		${a.options.length ? `<div class="ap-o">${a.options.map((o, i) => `<button type="button" class="ap-opt${o.recommended ? " rec" : ""}" data-apo="${i}"><b>${esc(o.label)}${o.recommended ? " ★" : ""}</b>${o.detail ? `<span>${esc(o.detail)}</span>` : ""}</button>`).join("")}</div>` : ""}
+		${a.free ? '<div class="ap-f"><input data-apf placeholder="自由に答える（Enter で送信）"><button type="button" data-aps>送信</button></div>' : ""}
+		${list.length > 1 ? '<div class="ap-nav"><button type="button" data-apn="-1">前の問い</button><button type="button" data-apn="1">次の問い</button></div>' : ""}`;
+	askPopEl.hidden = false;
+}
+const sendAsk = async (id: string, answer: string) => {
+	if (!answer.trim()) return;
+	const r = await api.askAnswer({ id, answer });
+	if (!r.ok) toast(`回答できなかった: ${r.error ?? ""}`);
+	else toast("回答を送った");
+};
+askPopEl.addEventListener("click", (e) => {
+	const t = e.target as HTMLElement;
+	if (!askPop) return;
+	const list = asks.filter((a) => askTermId(a.from) === askPop!.termId);
+	const a = list[askPop.index];
+	if (t.closest("[data-apx]")) {
+		askPop = null;
+		return void renderAskPop();
+	}
+	const n = t.closest<HTMLElement>("[data-apn]");
+	if (n) {
+		askPop.index = (askPop.index + Number(n.dataset["apn"]) + list.length) % list.length;
+		return renderAskPop();
+	}
+	const o = t.closest<HTMLElement>("[data-apo]");
+	if (o && a) return void sendAsk(a.id, a.options[Number(o.dataset["apo"])]!.label);
+	if (t.closest("[data-aps]") && a) {
+		const inp = askPopEl.querySelector<HTMLInputElement>("[data-apf]");
+		if (inp?.value.trim()) void sendAsk(a.id, inp.value);
+	}
+});
+askPopEl.addEventListener("keydown", (e) => {
+	if (e.key === "Escape") {
+		askPop = null;
+		return renderAskPop();
+	}
+	const inp = (e.target as HTMLElement).closest<HTMLInputElement>("[data-apf]");
+	if (inp && e.key === "Enter" && !e.isComposing && askPop) {
+		const a = asks.filter((x) => askTermId(x.from) === askPop!.termId)[askPop.index];
+		if (a && inp.value.trim()) void sendAsk(a.id, inp.value);
+	}
+});
+tabsEl.addEventListener("click", (e) => {
+	const b = (e.target as HTMLElement).closest<HTMLElement>("[data-ask-term]");
+	if (!b) return;
+	e.stopPropagation();
+	askPop = { termId: b.dataset["askTerm"]!, index: 0 };
+	renderAskPop();
+	const r = b.getBoundingClientRect();
+	askPopEl.style.top = `${Math.max(8, Math.min(window.innerHeight - askPopEl.offsetHeight - 8, r.top))}px`;
+	askPopEl.style.right = `${Math.max(8, window.innerWidth - r.left + 8)}px`;
+	askPopEl.querySelector<HTMLInputElement>("[data-apf]")?.focus();
+}, true);
+
 function renderTabs() {
 	const now = Date.now();
 	const colors = tabColors();
@@ -3012,7 +3094,12 @@ function renderTabs() {
 	document.querySelector<HTMLElement>(".dock")?.style.setProperty("--tab-dock", cur ? colors.get(cur.id)! : "var(--focus)");
 	tabsEl.innerHTML = terms
 		.map((t) => {
-			const wait = t.waiting ? `<span class="wait" data-wait="${t.waiting}" aria-label="判断待ち">!</span>` : "";
+			const myAsks = asks.filter((a) => askTermId(a.from) === t.id);
+			const wait = t.waiting
+				? `<span class="wait" data-wait="${t.waiting}" aria-label="判断待ち">!</span>`
+				: myAsks.length
+					? `<span class="wait askb" data-wait="question" data-ask-term="${esc(t.id)}" title="人への問いが ${myAsks.length} 件。押して回答" aria-label="人への問い ${myAsks.length} 件">${myAsks.length > 1 ? myAsks.length : "!"}</span>`
+					: "";
 			const mk = t.active ? '<span class="mk busy"></span>' : t.unread ? '<span class="mk unread"></span>' : !t.running ? '<span class="mk off"></span>' : "";
 			const close = t.kind === "task" ? `<span class="x" data-close="${esc(t.id)}" title="sub mgr を閉じる（タスクノートは残る）">×</span>` : "";
 			const tip = t.taskPath ?? (t.kind === "system" ? "システム改修 sub mgr（manager システム自体の改修。日をまたいでも同じ会話）" : t.kind === "self" ? "自己改善 sub mgr（self impl mgr。eod 処理・retro・改善提案。日をまたいでも同じ会話）" : "mgr（人の窓口とルーティング）");
@@ -3137,6 +3224,7 @@ async function onStateChanged(paths: string[]) {
 	terms = await api.terms({});
 	trackBusy();
 	workers = await api.workers({});
+	asks0();
 	links = await api.links({});
 	await refreshState();
 	renderTabs();
@@ -3181,4 +3269,12 @@ async function restoreAfterReload() {
 		else renderDocTabs();
 	}
 	await showTerm(pickTerm(saved?.term, terms.map((t) => t.id)));
+}
+
+/** 起動時に、すでにある人への問いを読む（以後は asksChanged の push） */
+function asks0() {
+	void api.asks({}).then((list) => {
+		asks = list;
+		renderTabs();
+	});
 }

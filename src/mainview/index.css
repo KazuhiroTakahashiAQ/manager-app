@@ -3847,3 +3847,102 @@ body.dnd-active .dock {
 .tmcard h2 .link {
 	margin-left: 8px;
 }
+
+/* 人への構造化した問い: 縦タブの「!」から開く回答ポップ */
+.askpop {
+	position: fixed;
+	z-index: 90;
+	width: 340px;
+	max-height: 70vh;
+	overflow: auto;
+	padding: 10px 12px;
+	border: 1px solid var(--rule);
+	border-left: 4px solid var(--shu);
+	border-radius: 10px;
+	background: var(--paper-2);
+	color: var(--ink);
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+	font-size: 12px;
+}
+.askpop[hidden] {
+	display: none;
+}
+.ap-h {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.ap-h b {
+	flex: 1;
+}
+.ap-inf,
+.ap-n {
+	color: var(--graphite);
+	font-size: 10px;
+}
+.ap-x {
+	border: 0;
+	background: none;
+	color: var(--graphite);
+	font-size: 16px;
+	line-height: 1;
+	cursor: pointer;
+}
+.ap-q {
+	margin: 6px 0 8px;
+	white-space: pre-wrap;
+	line-height: 1.55;
+}
+.ap-o {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	margin-bottom: 8px;
+}
+.ap-opt {
+	text-align: left;
+	border: 1px solid var(--rule);
+	background: none;
+	color: inherit;
+	border-radius: 8px;
+	padding: 5px 9px;
+	cursor: pointer;
+}
+.ap-opt:hover {
+	border-color: var(--focus);
+}
+.ap-opt.rec {
+	border-color: var(--ok);
+}
+.ap-opt span {
+	display: block;
+	color: var(--graphite);
+}
+.ap-f {
+	display: flex;
+	gap: 6px;
+}
+.ap-f input {
+	flex: 1;
+	font: inherit;
+	color: var(--ink);
+	background: var(--paper);
+	border: 1px solid var(--rule);
+	border-radius: 8px;
+	padding: 4px 8px;
+}
+.ap-f button,
+.ap-nav button {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 1px solid var(--rule);
+	border-radius: 8px;
+	padding: 3px 10px;
+	cursor: pointer;
+}
+.ap-nav {
+	display: flex;
+	justify-content: space-between;
+	margin-top: 8px;
+}

@@ -21,6 +21,7 @@ import { claudeCwd, listDir, probeTokens, QuickLook, resolveInput, reveal } from
 import { readSettings } from "./settings";
 import { defaultHubDeps, ensureHub, hubState } from "./sheethub";
 import { projectDir, readWorkers } from "./workers";
+import { answerAsk, listAsks, sweepAsks } from "./ask";
 import { editTimeBlock, readTimeBlocks } from "./dailynote";
 import { noteHeadings } from "./notes";
 import { readMdRaw, saveMd } from "./mdsave";
@@ -88,6 +89,12 @@ const rpc = BrowserView.defineRPC<ManagerRPC>({
 			termMirror: ({ id }) => {
 				const t = hub.get(id);
 				return t ? { found: true, cols: t.cols, rows: t.rows, buffer: t.buffer } : { found: false, cols: 0, rows: 0, buffer: "" };
+			},
+			asks: () => listAsks(MANAGER_DIR).filter((a) => a.status === "open"),
+			askAnswer: ({ id, answer }) => {
+				const r = answerAsk(MANAGER_DIR, id, answer);
+				pushAsks();
+				return r;
 			},
 			noteHeadings: ({ name }) => noteHeadings(resolve(MANAGER_DIR, ".."), name),
 			timeblocks: ({ date }) => readTimeBlocks(MANAGER_DIR, date),
@@ -291,6 +298,25 @@ function notify(title: string, text: string) {
 const refreshHolidays = () => holidays.refresh(localDate()).then((changed) => changed && rpc.send.stateChanged({ paths: [] }));
 refreshHolidays();
 setInterval(refreshHolidays, 60 * 60 * 1000);
+
+// 人への構造化した問い（state/ui/ask-*.json）を 2 秒ごとに見て、変わったら画面へ知らせる（縦タブの「!」と回答 UI）。期限切れ・日付またぎは messages へ移す
+let lastAsks = "";
+function pushAsks() {
+	const open = listAsks(MANAGER_DIR).filter((a) => a.status === "open");
+	const snap = JSON.stringify(open.map((a) => [a.id, a.from, a.question, a.options.length]));
+	if (snap !== lastAsks) {
+		lastAsks = snap;
+		rpc.send.asksChanged(open);
+	}
+}
+setInterval(() => {
+	try {
+		sweepAsks(MANAGER_DIR);
+		pushAsks();
+	} catch (e) {
+		console.error("ask の確認に失敗", e);
+	}
+}, 2000);
 
 // ワーカー（サブエージェント）の実行状況と、各セッションに出てきたファイル・URL を 2 秒ごとに見る
 const links = new LinkTracker(MANAGER_DIR, dirname(MANAGER_DIR));

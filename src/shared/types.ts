@@ -1,4 +1,5 @@
 // bun（メインプロセス）と webview で共有する型と RPC スキーマ。
+import type { Ask } from "./ask";
 import type { TimeBlock } from "./timeblock";
 
 export type Frontmatter = Record<string, string>;
@@ -230,6 +231,9 @@ export type ManagerRPC = {
 			saveMd: { params: { path: string; text: string; mtime: number }; response: { ok: boolean; mtime?: number; conflict?: boolean; error?: string } };
 			/** ターミナルの読み取りミラー用。出力の控え（生。ANSI 付き）と pty の大きさ。起動も大きさの変更もしない（見るだけ） */
 			termMirror: { params: { id: string }; response: { found: boolean; cols: number; rows: number; buffer: string } };
+			/** 人への構造化した問い（state/ui/ask-*.json）の open の一覧と回答（回答は handoff の経路でそのセッションに人の発言として貼る） */
+			asks: { params: {}; response: Ask[] };
+			askAnswer: { params: { id: string; answer: string }; response: { ok: boolean; error?: string } };
 			noteHeadings: { params: { name: string }; response: { found: boolean; path: string; headings: string[] } };
 			dayView: { params: { date: string }; response: { plan: DayPlan; activities: ActivitySpan[]; activityDates: string[] } };
 			/** ソース id（ターミナル id か "worker:<id>"）ごとのリンク */
@@ -283,6 +287,7 @@ export type ManagerRPC = {
 			shellData: { id: string; data: string };
 			termsChanged: TermInfo[];
 			workersChanged: WorkerInfo[];
+			asksChanged: Ask[];
 			linksChanged: Record<string, LinkInfo[]>;
 			/**
 			 * セッション間メッセージ（state/ui/handoff-*.json）を届けた。
