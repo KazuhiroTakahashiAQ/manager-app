@@ -11,7 +11,7 @@ import { nextMode } from "./mode-cycle";
 import { PeopleTab } from "./people-tab";
 import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
 import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
-import { autoRowHeight, collapseTo1, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
+import { autoRowHeightFolded, collapseTo1, contentBottom, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
 import { DEFAULT_HOUR_PX, fitHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
@@ -242,15 +242,15 @@ new ResizeObserver(() => {
  */
 const autoRO = new ResizeObserver(() => requestAnimationFrame(() => (syncAutoHeights(), fitTimelines())));
 function rawContentHeight(sec: HTMLElement): number {
-	const last = sec.lastElementChild as HTMLElement | null;
-	if (!last) return 0;
-	return last.offsetTop + last.offsetHeight - sec.offsetTop + parseFloat(getComputedStyle(sec).paddingBottom || "0");
+	// 折りたたんだカードの本体は display:none（高さ 0）。数えないと下端が壊れ、開閉後の行の高さが狂う
+	const bottom = contentBottom([...sec.children].map((ch) => ({ top: (ch as HTMLElement).offsetTop, height: (ch as HTMLElement).offsetHeight })));
+	return (bottom || sec.offsetTop) - sec.offsetTop + parseFloat(getComputedStyle(sec).paddingBottom || "0");
 }
 /** 自動の高さを決める内容高。タイムラインは縮尺に左右されないよう既定の縮尺ぶんで数える（縮尺を合わせても行の高さが動かない） */
 function contentHeight(sec: HTMLElement): number {
 	const w = sec.querySelector<HTMLElement>(".tlw");
 	const raw = rawContentHeight(sec);
-	return w ? raw - w.offsetHeight + VIEW_HOURS * HOUR_PX : raw;
+	return w && w.offsetHeight > 0 ? raw - w.offsetHeight + VIEW_HOURS * HOUR_PX : raw; // たたまれていれば（高さ 0）そのまま
 }
 /** 高さが決まっている行（固定または自動で縮めた行）のタイムラインは、カードに収まる縮尺にする。下限を割ればカード内スクロール */
 const fitRO = new ResizeObserver(() => requestAnimationFrame(fitTimelines));
@@ -259,6 +259,7 @@ function fitTimelines() {
 		const wrap = w.parentElement!;
 		const sec = w.closest<HTMLElement>("section");
 		const row = sec?.parentElement;
+		if (w.offsetHeight === 0) continue; // 折りたたまれている間は縮尺を触らない
 		if (!sec || !row?.matches(".bfix, .bauto")) wrap.style.removeProperty("--hpx");
 		else {
 			// 基本の表示範囲（15 時間）をカードの高さに収める
@@ -284,10 +285,12 @@ boardEl.addEventListener(
 );
 const fitObserved = new WeakSet<Element>();
 const autoObserved = new WeakSet<Element>();
+/** 開閉など描き直さずに内容高が変わったあと、行の自動高さと縮尺を次のフレームで測り直す（結果は冪等なのでループしない） */
+const resyncBoard = () => requestAnimationFrame(() => (syncAutoHeights(), fitTimelines()));
 function syncAutoHeights() {
 	for (const row of boardEl.querySelectorAll<HTMLElement>(".brow.n2:not(.bfix)")) {
 		const secs = [...row.querySelectorAll<HTMLElement>(":scope > section")];
-		const h = secs.length === 2 ? autoRowHeight(secs.map(contentHeight)) : null;
+		const h = secs.length === 2 ? autoRowHeightFolded(secs.map((s) => ({ h: contentHeight(s), folded: s.classList.contains("folded") }))) : null;
 		row.classList.toggle("bauto", h !== null);
 		row.style.height = h === null ? "" : `${h}px`;
 		for (const s of secs) for (const ch of s.children) autoObserved.has(ch) || (autoObserved.add(ch), autoRO.observe(ch));
@@ -1333,6 +1336,7 @@ function setRun(key: string, open: boolean) {
 	const li = boardEl.querySelector<HTMLElement>(`.runs > li[data-rkey="${CSS.escape(key)}"]`);
 	if (!li) return;
 	li.classList.toggle("rfolded", !open);
+	resyncBoard();
 	const b = li.querySelector<HTMLButtonElement>(":scope > [data-rfold]");
 	if (!b) return;
 	b.setAttribute("aria-expanded", String(open));
@@ -1508,6 +1512,7 @@ boardEl.addEventListener("click", (e) => {
 		else folded.add(key);
 		store("folded", JSON.stringify([...folded]));
 		fold.parentElement?.classList.toggle("folded", folded.has(key));
+		resyncBoard(); // 開閉で内容高が変わるので、行の自動高さとタイムラインの縮尺を測り直す
 		return;
 	}
 	const wt = t.closest<HTMLElement>("[data-wbs-toggle]");

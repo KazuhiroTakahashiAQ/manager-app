@@ -186,3 +186,25 @@ export function autoRowHeight(contentHeights: readonly number[]): number | null 
 	return Math.ceil(Math.min(Math.max(small, MIN_HEIGHT), big));
 }
 
+
+/**
+ * 内容の下端（px）。高さが 0 の子（display:none の折りたたまれた本体など）は数えない。
+ * 折りたたんだカードでは見出しの下端になる。表示されている子が無ければ 0。
+ */
+export const contentBottom = (children: readonly { top: number; height: number }[]): number =>
+	children.reduce((m, c) => (c.height > 0 ? Math.max(m, c.top + c.height) : m), 0);
+
+/**
+ * 2 枚行の自動の高さ（折りたたみを考慮）。折りたたんだカードは「低い方」の比較に入れない。
+ * - 両方開いている: 低い方（autoRowHeight）
+ * - 片方だけ開いている: 開いている方の内容高（折りたたんだ側に引きずられて潰れない）
+ * - 両方たたんでいる: 見出しの高い方（下限 MIN_HEIGHT は掛けない。たたんだら詰まる）
+ * 2 枚でなければ null。
+ */
+export function autoRowHeightFolded(cards: readonly { h: number; folded: boolean }[]): number | null {
+	if (cards.length !== 2 || cards.some((c) => !Number.isFinite(c.h) || c.h < 0)) return null;
+	const open = cards.filter((c) => !c.folded);
+	if (open.length === 2) return autoRowHeight(open.map((c) => c.h));
+	if (open.length === 1) return Math.ceil(open[0]!.h);
+	return Math.ceil(Math.max(...cards.map((c) => c.h)));
+}

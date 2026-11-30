@@ -173,3 +173,33 @@ describe("autoRowHeight", () => {
 		expect(autoRowHeight([NaN, 100])).toBeNull();
 	});
 });
+
+import { autoRowHeightFolded, contentBottom } from "./board-layout";
+
+describe("折りたたみと行の高さ", () => {
+	test("contentBottom: 高さ 0（display:none）の子は数えない。折りたたんだカードは見出しの下端", () => {
+		expect(contentBottom([{ top: 14, height: 30 }, { top: 0, height: 0 }])).toBe(44);
+		expect(contentBottom([{ top: 14, height: 30 }, { top: 44, height: 200 }])).toBe(244);
+		expect(contentBottom([{ top: 0, height: 0 }])).toBe(0);
+		expect(contentBottom([])).toBe(0);
+	});
+	test("両方開いている: 低い方（従来どおり）", () => {
+		expect(autoRowHeightFolded([{ h: 300, folded: false }, { h: 500, folded: false }])).toBe(300);
+	});
+	test("片方たたんでいる: 開いている方の内容高。たたんだ側（下限 120 未満）に潰されない", () => {
+		expect(autoRowHeightFolded([{ h: 44, folded: true }, { h: 500, folded: false }])).toBe(500);
+		expect(autoRowHeightFolded([{ h: 500, folded: false }, { h: 44, folded: true }])).toBe(500);
+	});
+	test("両方たたんでいる: 見出しの高い方（120 の下限なし）に詰まる", () => {
+		expect(autoRowHeightFolded([{ h: 44, folded: true }, { h: 52, folded: true }])).toBe(52);
+	});
+	test("開閉で結果が変わる（開く→伸びる、閉じる→詰まる）", () => {
+		const closed = autoRowHeightFolded([{ h: 44, folded: true }, { h: 52, folded: true }])!;
+		const opened = autoRowHeightFolded([{ h: 300, folded: false }, { h: 52, folded: true }])!;
+		expect(opened).toBeGreaterThan(closed);
+	});
+	test("2 枚でない・不正値は null", () => {
+		expect(autoRowHeightFolded([{ h: 1, folded: false }])).toBeNull();
+		expect(autoRowHeightFolded([{ h: NaN, folded: false }, { h: 1, folded: false }])).toBeNull();
+	});
+});
