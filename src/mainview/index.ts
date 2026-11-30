@@ -18,7 +18,7 @@ import { assignLanes, deltaMinutes, dragRange, fmtHm, minutesFromPointer, moveRa
 import { laneColumns } from "./timeline-fit";
 import { hide as hideSug, parsePrefs, prune as pruneSug, restore as restoreSug, serializePrefs, visibleSuggestions, type SuggestPrefs } from "../shared/sugghide";
 import { buildLink, filterCandidates, headingIndex, noteCandidates, noteHue, parseLink, pushRecent, validateLink } from "../shared/notelink";
-import { lineLevel, anchoredScrollTop, DEFAULT_HOUR_PX, fitHourPx, gestureFactor, wheelFactor, zoomHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
+import { linesGradient, lineLevel, anchoredScrollTop, DEFAULT_HOUR_PX, fitHourPx, gestureFactor, wheelFactor, zoomHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
 import { activityJump, eventJump, jumpLabel, workerJump, type Jump } from "./timeline-jump";
 import { placePopup, splitPop } from "./timeline-pop";
 import { canNext, canPrev, earliestDay, hasPlanRange, isLiveDay, shiftDay } from "./timeline-day";
@@ -288,7 +288,7 @@ function fitTimelines() {
 		if (sized) fitObserved.has(sec!) || (fitObserved.add(sec!), fitRO.observe(sec!));
 		// スクロール位置は時刻で覚えていて、縮尺が変わっても・描き直しても同じ時刻を先頭に戻す
 		w.scrollTop = scrollTopFor(tlScrollH, hourPx(w));
-		wrap.dataset["lines"] = String(lineLevel(hourPx(w))); // 縮尺に応じて目盛り線の細かさを変える
+		wrap.style.setProperty("--tl-lines", linesGradient(lineLevel(hourPx(w)))); // 縮尺に応じて目盛り線の細かさを変える（1 枚の背景）
 	}
 }
 /** ピンチ（wheel の ctrlKey / gesturechange）でタイムラインの 1 時間の間隔を拡縮する。カーソル位置の時刻は動かさない */
@@ -307,7 +307,7 @@ function zoomTimeline(w: HTMLElement, factor: number, clientY: number) {
 	wrap.style.setProperty("--hpx", `${next}px`);
 	if (!wrap.style.getPropertyValue("--tlh")) wrap.style.setProperty("--tlh", `${w.offsetHeight}px`); // 拡縮で枠（カード）の高さを変えない
 	w.scrollTop = top;
-	wrap.dataset["lines"] = String(lineLevel(next));
+	wrap.style.setProperty("--tl-lines", linesGradient(lineLevel(next)));
 	tlScrollH = hoursFromScroll(w.scrollTop, next);
 }
 boardEl.addEventListener(

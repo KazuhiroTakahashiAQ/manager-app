@@ -1171,16 +1171,8 @@ button.gtw:hover {
 	pointer-events: none;
 }
 .tl::before {
-	background-image: linear-gradient(to bottom, var(--tl-hour) 1px, transparent 1px);
+	background-image: var(--tl-lines, linear-gradient(to bottom, var(--tl-hour) 0 1px, transparent 1px));
 	background-size: 100% var(--hpx);
-}
-.tlwrap[data-lines="2"] .tl::before {
-	background-image: linear-gradient(to bottom, var(--tl-hour) 1px, transparent 1px), linear-gradient(to bottom, var(--tl-half) 1px, transparent 1px);
-	background-size: 100% var(--hpx), 100% calc(var(--hpx) / 2);
-}
-.tlwrap[data-lines="4"] .tl::before {
-	background-image: linear-gradient(to bottom, var(--tl-hour) 1px, transparent 1px), linear-gradient(to bottom, var(--tl-half) 1px, transparent 1px), linear-gradient(to bottom, var(--tl-quarter) 1px, transparent 1px);
-	background-size: 100% var(--hpx), 100% calc(var(--hpx) / 2), 100% calc(var(--hpx) / 4);
 }
 .tl::after {
 	background-image: linear-gradient(to bottom, var(--tl-over) 1px, transparent 1px);

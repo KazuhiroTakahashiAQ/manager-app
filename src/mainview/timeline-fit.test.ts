@@ -108,3 +108,20 @@ describe("時間の目盛り線", () => {
 		expect(lineKind(0, 1)).toBe("hour");
 	});
 });
+
+import { linesGradient } from "./timeline-fit";
+
+describe("linesGradient（目盛り線は 1 枚の背景）", () => {
+	test("レベル 1: 正時の線だけ", () => expect(linesGradient(1)).toBe("linear-gradient(to bottom, var(--tl-hour) 0 1px, transparent 1px)"));
+	test("レベル 2・4: 30 分・15 分の線を同じグラデーションの中に置く（層を重ねない）", () => {
+		const g2 = linesGradient(2);
+		expect(g2.match(/linear-gradient/g)).toHaveLength(1);
+		expect(g2).toContain("--tl-half");
+		expect(g2).not.toContain("--tl-quarter");
+		const g4 = linesGradient(4);
+		expect(g4.match(/linear-gradient/g)).toHaveLength(1);
+		expect(g4.match(/--tl-quarter/g)).toHaveLength(2);
+		expect(g4.match(/--tl-half/g)).toHaveLength(1);
+		expect(g4.match(/--tl-hour/g)).toHaveLength(1); // 正時の線は 1 本だけ（二重に描かない）
+	});
+});

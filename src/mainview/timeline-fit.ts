@@ -88,3 +88,19 @@ export function lineKind(min: number, level: LineLevel): LineKind | null {
 	if (level >= 4 && min % 15 === 0) return "quarter";
 	return null;
 }
+
+/**
+ * 目盛り線の背景を 1 枚のグラデーションにまとめる（--hpx ごとのタイル 1 枚。正時・30 分・15 分の位置を 1 つの背景の中に置く）。
+ * 線ごとに別の background-size（hpx・hpx/2・hpx/4）で重ねると、小数の縮尺や CSS zoom で各層のタイルが別々に丸められ、
+ * 同じ時刻の線が 1px ずれて二重に見える。1 枚にすれば、1 つの時刻に引かれる線は常に 1 本。
+ */
+export function linesGradient(level: LineLevel): string {
+	const line = (v: string, at: string) => `var(${v}) ${at} calc(${at} + 1px), transparent calc(${at} + 1px)`;
+	const stops: string[] = ["var(--tl-hour) 0 1px", "transparent 1px"];
+	const pos = level === 4 ? [{ v: "--tl-quarter", at: "var(--hpx) / 4" }, { v: "--tl-half", at: "var(--hpx) / 2" }, { v: "--tl-quarter", at: "var(--hpx) * 3 / 4" }] : level === 2 ? [{ v: "--tl-half", at: "var(--hpx) / 2" }] : [];
+	for (const p of pos) {
+		stops.push(`transparent calc(${p.at})`);
+		stops.push(line(p.v, `calc(${p.at})`));
+	}
+	return `linear-gradient(to bottom, ${stops.join(", ")})`;
+}
