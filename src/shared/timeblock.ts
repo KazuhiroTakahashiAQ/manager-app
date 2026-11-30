@@ -58,7 +58,7 @@ export function validate(b: { start: string; end: string; title: string }): stri
 	if (toMin(s) >= toMin(e)) return "終了は開始より後にする";
 	const t = b.title.trim();
 	if (!t) return "タイトルが空";
-	if (/[\[\]\n\r|]/.test(t)) return "タイトルに [ ] | 改行は使えない";
+	if (/[\[\]\n\r]/.test(t)) return "タイトルに [ ] 改行は使えない";
 	return null;
 }
 

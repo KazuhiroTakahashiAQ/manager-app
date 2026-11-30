@@ -16,6 +16,7 @@ import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./bo
 import { initBoardDnd } from "./board-dnd";
 import { assignLanes, deltaMinutes, dragRange, fmtHm, minutesFromPointer, moveRange, optionsWith, pctOfDay, rangeLabel, resizeEnd, suggestBlocks, toMin as tbMin, validate as tbValidate, type TimeBlock } from "../shared/timeblock";
 import { laneColumns } from "./timeline-fit";
+import { buildLink, filterCandidates, noteCandidates, noteHue, parseLink, pushRecent, validateLink } from "../shared/notelink";
 import { anchoredScrollTop, DEFAULT_HOUR_PX, fitHourPx, gestureFactor, wheelFactor, zoomHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
 import { activityJump, eventJump, jumpLabel, workerJump, type Jump } from "./timeline-jump";
 import { placePopup, splitPop } from "./timeline-pop";
@@ -1101,59 +1102,147 @@ function tbMinutesAt(lane: HTMLElement, clientY: number): number {
 	return minutesFromPointer(clientY, r.top, r.height);
 }
 const tbKeyOf = (el: HTMLElement) => JSON.parse(el.dataset["tbk"]!) as { start: string; end: string; title: string };
+// 直近に使ったノート名（新規ブロックの初期値と候補に使う）と、見出しの候補（ノートごとに控える）
+let tbRecent: string[] = (() => {
+	try {
+		const v = JSON.parse(load("tbRecentNotes") ?? "[]") as unknown;
+		return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+	} catch {
+		return [];
+	}
+})();
+const tbHeads = new Map<string, string[]>();
+async function tbHeadingsOf(note: string): Promise<string[]> {
+	const n = note.trim();
+	if (!n) return [];
+	if (tbHeads.has(n)) return tbHeads.get(n)!;
+	try {
+		const r = await api.noteHeadings({ name: n });
+		tbHeads.set(n, r.found ? r.headings : []);
+	} catch {
+		tbHeads.set(n, []);
+	}
+	return tbHeads.get(n)!;
+}
+
 /**
- * 時刻（15 分刻みの選択）とノート名の入力欄。作成直後も、ダブルクリックの編集も同じ UI。
- * Enter で確定（IME 変換中の Enter は確定にしない）、Esc・フォーカス外れで取り消し。終了 ≤ 開始などは保存せず欄に理由を出す。
+ * 時刻（15 分刻みの選択）・ノート・見出しの入力欄。作成直後・提案の確定・ダブルクリックの編集で同じ UI。
+ * ノート欄は「今日の Goal のノート + 直近に使ったノート」から絞り込み、見出し欄は選んだノートの既存の見出しから選べる（自由入力も可）。
+ * 候補は ↑↓ で選び、Tab / Enter で確定。候補を選んでいないときの Enter が保存（IME 変換中の Enter は確定にしない）。Esc・フォーカス外れで取り消し。
+ * 終了 ≤ 開始・ノート名が空などは保存せず、欄に理由を出す。ノートの読み取りだけで、ノートは作らない。
  */
-function tbEditor(anchor: HTMLElement, init: { start: string; end: string; title: string }, onOk: (v: { start: string; end: string; title: string }) => void, onCancel: () => void) {
+function tbEditor(
+	anchor: HTMLElement,
+	init: { start: string; end: string; note: string; heading: string; alias: string },
+	onOk: (v: { start: string; end: string; title: string }) => void,
+	onCancel: () => void,
+) {
 	boardDragging = true; // 入力中は描き直さない
 	const box = document.createElement("div");
 	box.className = "tbedit";
 	const sel = (cls: string, cur: string) => `<select class="${cls}">${optionsWith(cur).map((t) => `<option${t === cur ? " selected" : ""}>${t}</option>`).join("")}</select>`;
-	box.innerHTML = `<div class="tr">${sel("s", init.start)}<span>-</span>${sel("e", init.end)}</div><input class="t" placeholder="ノート名" value="${esc(init.title)}"><div class="er"></div>`;
+	box.innerHTML = `<div class="tr">${sel("s", init.start)}<span>-</span>${sel("e", init.end)}</div>
+		<div class="fld"><input class="n" placeholder="ノート" value="${esc(init.note)}"><div class="cands" hidden></div></div>
+		<div class="fld"><input class="h" placeholder="見出し（任意）" value="${esc(init.heading)}"><div class="cands" hidden></div></div><div class="er"></div>`;
 	document.body.appendChild(box);
 	const r = anchor.getBoundingClientRect();
 	const p = placePopup(r.right, r.top, { w: box.offsetWidth, h: box.offsetHeight }, { w: window.innerWidth, h: window.innerHeight }, 6);
 	box.style.left = `${p.left}px`;
 	box.style.top = `${p.top}px`;
-	const s = box.querySelector<HTMLSelectElement>(".s")!;
-	const e = box.querySelector<HTMLSelectElement>(".e")!;
-	const t = box.querySelector<HTMLInputElement>(".t")!;
-	const er = box.querySelector<HTMLElement>(".er")!;
-	t.focus();
-	t.select();
+	const q = <T extends HTMLElement>(s: string) => box.querySelector<T>(s)!;
+	const s = q<HTMLSelectElement>(".s");
+	const e = q<HTMLSelectElement>(".e");
+	const n = q<HTMLInputElement>(".n");
+	const h = q<HTMLInputElement>(".h");
+	const er = q<HTMLElement>(".er");
 	let done = false;
+	let headings: string[] = [];
 	const close = () => {
 		done = true;
 		box.remove();
 		boardDragging = false;
 	};
+	const value = () => ({ start: s.value, end: e.value, note: n.value.trim(), heading: h.value.trim() });
+	const problem = (): string | null => validateLink(value()) ?? tbValidate({ start: s.value, end: e.value, title: buildLink(value()) });
 	const submit = () => {
-		const v = { start: s.value, end: e.value, title: t.value.trim() };
-		const bad = tbValidate(v);
+		const bad = problem();
 		er.textContent = bad ?? "";
 		box.classList.toggle("bad", !!bad);
 		if (bad) return;
+		const v = value();
 		close();
-		onOk(v);
+		tbRecent = pushRecent(tbRecent, v.note);
+		store("tbRecentNotes", JSON.stringify(tbRecent));
+		onOk({ start: v.start, end: v.end, title: buildLink({ note: v.note, heading: v.heading, alias: init.alias }) });
 	};
 	const cancel = () => {
 		if (done) return;
 		close();
 		onCancel();
 	};
+	// 候補リスト（自前）。active は選択中の行（-1 は未選択）
+	const suggest = (input: HTMLInputElement, list: HTMLElement, source: () => string[], after: () => void) => {
+		let items: string[] = [];
+		let active = -1;
+		const draw = () => {
+			items = filterCandidates(source(), input.value);
+			if (active >= items.length) active = -1;
+			list.hidden = items.length === 0;
+			list.innerHTML = items.map((x, i) => `<div class="c${i === active ? " on" : ""}" data-i="${i}">${esc(x)}</div>`).join("");
+		};
+		const choose = (i: number) => {
+			input.value = items[i]!;
+			list.hidden = true;
+			active = -1;
+			after();
+		};
+		input.addEventListener("input", () => {
+			active = -1;
+			draw();
+		});
+		input.addEventListener("focus", () => {
+			active = -1;
+			draw();
+		});
+		input.addEventListener("keydown", (ev) => {
+			if (ev.isComposing || ev.keyCode === 229) return;
+			const open = !list.hidden && items.length > 0;
+			if (open && ev.key === "ArrowDown") (ev.preventDefault(), (active = (active + 1) % items.length), draw());
+			else if (open && ev.key === "ArrowUp") (ev.preventDefault(), (active = (active - 1 + items.length) % items.length), draw());
+			else if (open && ev.key === "Tab") (ev.preventDefault(), choose(Math.max(active, 0)));
+			else if (open && ev.key === "Enter" && active >= 0) (ev.preventDefault(), ev.stopPropagation(), choose(active));
+		});
+		list.addEventListener("mousedown", (ev) => {
+			const c = (ev.target as HTMLElement).closest<HTMLElement>("[data-i]");
+			if (c) (ev.preventDefault(), choose(Number(c.dataset["i"])));
+		});
+		return { hide: () => (list.hidden = true) };
+	};
+	const goalNotes = (tbCache?.blocks ?? []).map((b) => parseLink(b.title).note);
+	const refreshHeadings = () => void tbHeadingsOf(n.value).then((hs) => (headings = hs));
+	suggest(n, box.querySelectorAll<HTMLElement>(".cands")[0]!, () => noteCandidates(goalNotes, tbRecent), () => (refreshHeadings(), h.focus()));
+	suggest(h, box.querySelectorAll<HTMLElement>(".cands")[1]!, () => headings, () => {});
+	n.addEventListener("input", () => {
+		clearTimeout(headTimer);
+		headTimer = window.setTimeout(refreshHeadings, 250);
+	});
+	let headTimer = 0;
+	refreshHeadings();
 	box.addEventListener("keydown", (ev) => {
-		if (ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229) submit();
+		if (ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229 && !ev.defaultPrevented) submit();
 		else if (ev.key === "Escape") cancel();
 		ev.stopPropagation();
 	});
-	for (const x of [s, e]) x.addEventListener("change", () => (er.textContent = tbValidate({ start: s.value, end: e.value, title: t.value.trim() || "x" }) ?? ""));
+	for (const x of [s, e, n, h]) x.addEventListener("input", () => ((er.textContent = ""), box.classList.remove("bad")));
 	box.addEventListener("focusout", () => setTimeout(() => !done && !box.contains(document.activeElement) && cancel(), 0));
+	(init.note ? h : n).focus();
+	(init.note ? h : n).select?.();
 }
 function tbEditTitle(el: HTMLElement) {
 	if (document.querySelector(".tbedit")) return;
 	const key = tbKeyOf(el);
-	tbEditor(el, key, (v) => (v.start !== key.start || v.end !== key.end || v.title !== key.title ? void tbEdit({ op: "update", key, to: v }) : renderBoard()), () => renderBoard());
+	const lk = parseLink(key.title);
+	tbEditor(el, { start: key.start, end: key.end, note: lk.note, heading: lk.heading, alias: lk.alias }, (v) => (v.start !== key.start || v.end !== key.end || v.title !== key.title ? void tbEdit({ op: "update", key, to: v }) : renderBoard()), () => renderBoard());
 }
 boardEl.addEventListener("dblclick", (e) => {
 	const el = (e.target as HTMLElement).closest<HTMLElement>(".tbw .tbk:not(.done)");
@@ -1174,7 +1263,11 @@ boardEl.addEventListener("click", (e) => {
 		return;
 	}
 	const sug = t.closest<HTMLElement>(".tbw [data-tbsug]");
-	if (sug) void tbEdit({ op: "add", to: JSON.parse(sug.dataset["tbsug"]!) });
+	if (sug && !document.querySelector(".tbedit")) {
+		// 提案も同じ入力欄を通す。ノート名は `yymmdd 予定名` が初期値で、既存のノートに変えられる
+		const g = JSON.parse(sug.dataset["tbsug"]!) as { start: string; end: string; title: string };
+		tbEditor(sug, { start: g.start, end: g.end, note: g.title, heading: "", alias: "" }, (v) => void tbEdit({ op: "add", to: v }), () => renderBoard());
+	}
 });
 /** ドラッグ: 空き時間で新規作成、ブロック本体で移動、下端で終了時刻の変更（15 分刻み） */
 boardEl.addEventListener("pointerdown", (e) => {
@@ -1230,7 +1323,7 @@ boardEl.addEventListener("pointerdown", (e) => {
 		if (mode === "create") {
 			// 範囲が決まったので、時刻とノート名の入力欄を出す（Enter で作る）
 			const g = ghost!;
-			tbEditor(g, { start: fmtHm(range.start), end: fmtHm(range.end), title: "" }, (v) => void tbEdit({ op: "add", to: v }), () => renderBoard());
+			tbEditor(g, { start: fmtHm(range.start), end: fmtHm(range.end), note: tbRecent[0] ?? "", heading: "", alias: "" }, (v) => void tbEdit({ op: "add", to: v }), () => renderBoard());
 		} else if (key && (range.start !== s0 || range.end !== e0)) void tbEdit({ op: "update", key, to: { start: fmtHm(range.start), end: fmtHm(range.end), title: key.title } });
 		else renderBoard();
 	};
@@ -1352,7 +1445,9 @@ function timelineHtml(s: VaultState): string {
 			const b = it.blk!;
 			const key = esc(JSON.stringify({ start: b.start, end: b.end, title: b.title }));
 			const edit = isToday && !b.done;
-			return `<div class="tbk${b.done ? " done" : ""}" style="${pos}" data-tbk="${key}" data-pop="${esc(`${b.start}-${b.end} ${b.title}${b.done ? "\n完了済み（編集しない）" : edit ? "\nドラッグで時間変更・ダブルクリックで名前変更" : ""}`)}"><span class="tt">${esc(b.title)}</span>${edit ? '<button class="tbx" type="button" data-tbdel title="削除（2 回押す）">×</button><i class="tbr"></i>' : ""}</div>`;
+			const lk = parseLink(b.title);
+			const label = lk.heading ? `${lk.note} › ${lk.heading}` : lk.note;
+			return `<div class="tbk${b.done ? " done" : ""}" style="${pos};--h:oklch(0.74 0.12 ${noteHue(lk.note)})" data-tbk="${key}" data-pop="${esc(`${b.start}-${b.end} ${b.title}${b.done ? "\n完了済み（編集しない）" : edit ? "\nドラッグで時間変更・ダブルクリックで名前変更" : ""}`)}"><span class="tt">${esc(label)}</span>${edit ? '<button class="tbx" type="button" data-tbdel title="削除（2 回押す）">×</button><i class="tbr"></i>' : ""}</div>`;
 		})
 		.join("")}</div>`;
 	const runsHtmlBars = tbHtml + lane(bars, "act") + lane(agents, "ag");

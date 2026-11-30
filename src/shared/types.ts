@@ -224,6 +224,8 @@ export type ManagerRPC = {
 				params: { date: string; op: "add" | "update" | "remove"; key?: { start: string; end: string; title: string }; to?: { start: string; end: string; title: string } };
 				response: { ok: boolean; reason?: string; blocks: TimeBlock[] };
 			};
+			/** [[ノート#見出し]] の候補用。ノート名（| と # 以降は無視）を Obsidian の規則で vault から探し、見出しを返す。読み取りのみ */
+			noteHeadings: { params: { name: string }; response: { found: boolean; path: string; headings: string[] } };
 			dayView: { params: { date: string }; response: { plan: DayPlan; activities: ActivitySpan[]; activityDates: string[] } };
 			/** ソース id（ターミナル id か "worker:<id>"）ごとのリンク */
 			links: { params: {}; response: Record<string, LinkInfo[]> };
