@@ -34,7 +34,7 @@ import { colorTerms, indentPx, termForTask } from "./wbs-tab";
 import { assignSlots, fixedColor, slotColor } from "./tab-color";
 import { VTABS_DEFAULT, WAIT_LABEL, clampVtabsW, parseVtabsW, tipPosition, vtabsWFromPointer } from "./vtabs";
 import { MIN_SIZE, clampRatio, gridFlex, ratioFromPointer } from "./layout";
-import { docLabel, dynamicDocTabs } from "./doc-tabs";
+import { absDocPath, docLabel, dynamicDocTabs, isMdTabPath } from "./doc-tabs";
 import { SHEET_LABEL, SHEET_TAB, type SheetState, sheetHtml, sheetZoomMessage, sheetZoomStep, shouldRefreshSheet } from "./sheet-tab";
 import { RELOAD_KEY, decodeReloadState, encodeReloadState, pickTerm } from "./reload-state";
 import type { ActivitySpan, Doc, Item, LinkInfo, LookaheadTask, ManagerRPC, TermInfo, VaultState, WorkerInfo } from "../shared/types";
@@ -2148,6 +2148,17 @@ async function closeDocTab(path: string) {
 	else closeDoc();
 }
 
+// md のタブをダッシュボードへドラッグすると md カードになる（落とし先は drop.ts → dropMd）。元のタブは残る
+boardTabsEl.addEventListener("dragstart", (e) => {
+	const b = (e.target as HTMLElement).closest<HTMLElement>("[data-btab]");
+	const path = b?.dataset["btab"];
+	if (!path || !isMdTabPath(path) || !state || !e.dataTransfer) return;
+	const abs = absDocPath(state.managerDir, path);
+	e.dataTransfer.setData("text/plain", abs);
+	e.dataTransfer.setData("text/uri-list", `file://${abs.split("/").map(encodeURIComponent).join("/")}`);
+	e.dataTransfer.effectAllowed = "copy";
+});
+
 function renderDocTabs() {
 	boardTabsEl.innerHTML =
 		`<button class="btab" type="button" data-btab="" aria-current="${current === null}">ダッシュボード</button>` +
@@ -2155,7 +2166,7 @@ function renderDocTabs() {
 		dynamicDocTabs(docTabs)
 			.map(
 				(t) =>
-					`<button class="btab" type="button" data-btab="${esc(t.path)}" aria-current="${current?.path === t.path}" title="${esc(t.path)}"><span class="label">${esc(t.label)}</span><span class="x" data-bclose="${esc(t.path)}" title="閉じる">×</span></button>`,
+					`<button class="btab" type="button"${isMdTabPath(t.path) ? ' draggable="true"' : ""} data-btab="${esc(t.path)}" aria-current="${current?.path === t.path}" title="${esc(t.path)}"><span class="label">${esc(t.label)}</span><span class="x" data-bclose="${esc(t.path)}" title="閉じる">×</span></button>`,
 			)
 			.join("") +
 	(docTabs.some((t) => t.path === IDEAS_TAB) ? "" : `<button class="btab gopen" type="button" data-btab="${IDEAS_TAB}" title="思いつき（ideas/）を表とグラフで見る">${IDEAS_LABEL}</button>`) +
