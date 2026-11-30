@@ -1,4 +1,5 @@
 // bun（メインプロセス）と webview で共有する型と RPC スキーマ。
+import type { TimeBlock } from "./timeblock";
 
 export type Frontmatter = Record<string, string>;
 
@@ -217,6 +218,12 @@ export type ManagerRPC = {
 			terms: { params: {}; response: TermInfo[] };
 			workers: { params: {}; response: WorkerInfo[] };
 			/** タイムラインの過去日。予定（calendar/upcoming.md にある分）と活動の記録（state/activity/<日>.jsonl）、記録のある日付の一覧 */
+			/** タイムブロック（DailyNote の Goal 配下の行）の読み取りと編集（今日だけ書ける）。編集は毎回ファイルを読み直して適用し、結果の一覧を返す */
+			timeblocks: { params: { date: string }; response: { blocks: TimeBlock[]; exists: boolean; hasGoal: boolean } };
+			timeblockEdit: {
+				params: { date: string; op: "add" | "update" | "remove"; key?: { start: string; end: string; title: string }; to?: { start: string; end: string; title: string } };
+				response: { ok: boolean; reason?: string; blocks: TimeBlock[] };
+			};
 			dayView: { params: { date: string }; response: { plan: DayPlan; activities: ActivitySpan[]; activityDates: string[] } };
 			/** ソース id（ターミナル id か "worker:<id>"）ごとのリンク */
 			links: { params: {}; response: Record<string, LinkInfo[]> };

@@ -68,3 +68,20 @@ describe("ピンチ拡縮", () => {
 		expect(anchoredScrollTop(100, 10, 0, 36)).toBe(100);
 	});
 });
+
+import { laneColumns } from "./timeline-fit";
+
+describe("laneColumns", () => {
+	test("幅の合計は 100。左から隙間なく並ぶ", () => {
+		const c = laneColumns(["cal", "tb", "act", "ag"]);
+		expect(c.reduce((s, x) => s + x.width, 0)).toBeCloseTo(100);
+		expect(c[1]!.left).toBeCloseTo(c[0]!.width);
+		expect(c[3]!.left + c[3]!.width).toBeCloseTo(100);
+	});
+	test("出す列だけ。カレンダーは他より少し広い", () => {
+		const c = laneColumns(["cal", "tb"]);
+		expect(c.map((x) => x.key)).toEqual(["cal", "tb"]);
+		expect(c[0]!.width).toBeGreaterThan(c[1]!.width);
+		expect(laneColumns([])).toEqual([]);
+	});
+});

@@ -55,3 +55,18 @@ export function anchoredScrollTop(scrollTop: number, cursorY: number, oldPx: num
 	const hours = (scrollTop + cursorY) / oldPx;
 	return Math.max(0, hours * newPx - cursorY);
 }
+
+// ───────── 列の幅（カレンダー・タイムブロック・活動記録・エージェント稼働） ─────────
+const LANE_WEIGHT: Record<string, number> = { cal: 1.4, tb: 1, act: 1, ag: 1 };
+
+/** 出す列（左から）に重みで幅（%）を配る。合計 100 */
+export function laneColumns(keys: readonly string[]): { key: string; left: number; width: number }[] {
+	const total = keys.reduce((s, k) => s + (LANE_WEIGHT[k] ?? 1), 0) || 1;
+	let left = 0;
+	return keys.map((key) => {
+		const width = ((LANE_WEIGHT[key] ?? 1) / total) * 100;
+		const col = { key, left, width };
+		left += width;
+		return col;
+	});
+}

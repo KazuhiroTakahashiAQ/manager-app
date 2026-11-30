@@ -14,6 +14,8 @@ import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
 import { autoRowHeightFolded, clearHeight, collapseTo1, contentBottom, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
+import { assignLanes, dragRange, fmtHm, moveRange, resizeEnd, suggestBlocks, toMin as tbMin, type TimeBlock } from "../shared/timeblock";
+import { laneColumns } from "./timeline-fit";
 import { anchoredScrollTop, DEFAULT_HOUR_PX, fitHourPx, gestureFactor, wheelFactor, zoomHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
 import { activityJump, eventJump, jumpLabel, workerJump, type Jump } from "./timeline-jump";
 import { placePopup, splitPop } from "./timeline-pop";
@@ -1051,6 +1053,180 @@ function doJump(raw: string) {
 	tlPop.hidden = true;
 }
 
+// ───────── タイムブロック（DailyNote の Goal 配下。今日だけ編集できる。過去日は表示のみ） ─────────
+
+let tbCache: { date: string; blocks: TimeBlock[] } | null = null;
+const tbLoading = new Set<string>();
+async function tbLoad(date: string) {
+	if (tbLoading.has(date)) return;
+	tbLoading.add(date);
+	try {
+		const r = await api.timeblocks({ date });
+		const changed = tbCache?.date !== date || JSON.stringify(tbCache.blocks) !== JSON.stringify(r.blocks);
+		tbCache = { date, blocks: r.blocks };
+		if (changed && (tlDate ?? state?.today) === date) renderBoard();
+	} catch {
+		if (tbCache?.date !== date) tbCache = { date, blocks: [] };
+	} finally {
+		tbLoading.delete(date);
+	}
+}
+// 外（Obsidian など）で DailyNote が編集されても追従する
+setInterval(() => {
+	if (!boardDragging && state) void tbLoad(tlDate ?? state.today);
+}, 30_000);
+window.addEventListener("focus", () => state && void tbLoad(tlDate ?? state.today));
+
+/** DailyNote へ編集を依頼する。失敗（行が見つからない等）は通知して、最新の一覧に戻す */
+async function tbEdit(req: Omit<Parameters<typeof api.timeblockEdit>[0], "date">) {
+	if (!state) return;
+	const date = state.today;
+	try {
+		const r = await api.timeblockEdit({ date, ...req });
+		tbCache = { date, blocks: r.blocks };
+		if (!r.ok) toast(`タイムブロック: ${r.reason ?? "失敗"}`);
+	} catch (e) {
+		toast(`タイムブロック: ${String(e)}`);
+	}
+	renderBoard();
+}
+
+const TB_THRESHOLD = 5;
+/** レーン上の y（px）→ 0:00 からの分。縮尺（px/時）は今の .tl の高さから */
+function tbMinutesAt(lane: HTMLElement, clientY: number): number {
+	const w = lane.closest<HTMLElement>(".tlw")!;
+	return ((clientY - lane.getBoundingClientRect().top) / hourPx(w)) * 60;
+}
+const tbKeyOf = (el: HTMLElement) => JSON.parse(el.dataset["tbk"]!) as { start: string; end: string; title: string };
+/** ブロックのタイトルをその場で編集する（Enter で確定、Esc・フォーカス外れで取り消し） */
+function tbEditTitle(el: HTMLElement) {
+	const tt = el.querySelector<HTMLElement>(".tt");
+	if (!tt || el.querySelector("input")) return;
+	const key = tbKeyOf(el);
+	boardDragging = true; // 入力中は描き直さない
+	const input = document.createElement("input");
+	input.className = "tbin";
+	input.value = key.title;
+	tt.replaceWith(input);
+	input.focus();
+	input.select();
+	let done = false;
+	const finish = (apply: boolean) => {
+		if (done) return;
+		done = true;
+		boardDragging = false;
+		const v = input.value.trim();
+		if (apply && v && v !== key.title) void tbEdit({ op: "update", key, to: { start: key.start, end: key.end, title: v } });
+		else renderBoard();
+	};
+	input.addEventListener("keydown", (e) => {
+		if (e.key === "Enter" && !e.isComposing) finish(true);
+		else if (e.key === "Escape") finish(false);
+		e.stopPropagation();
+	});
+	input.addEventListener("blur", () => finish(false));
+}
+boardEl.addEventListener("dblclick", (e) => {
+	const el = (e.target as HTMLElement).closest<HTMLElement>(".tbw .tbk:not(.done)");
+	if (el && !(e.target as HTMLElement).closest(".tbx")) tbEditTitle(el);
+});
+boardEl.addEventListener("click", (e) => {
+	const t = e.target as HTMLElement;
+	const del = t.closest<HTMLElement>(".tbw [data-tbdel]");
+	if (del) {
+		const blk = del.closest<HTMLElement>(".tbk")!;
+		if (del.classList.contains("arm")) return void tbEdit({ op: "remove", key: tbKeyOf(blk) });
+		del.classList.add("arm");
+		del.textContent = "削除?";
+		window.setTimeout(() => {
+			del.classList.remove("arm");
+			del.textContent = "×";
+		}, 3000);
+		return;
+	}
+	const sug = t.closest<HTMLElement>(".tbw [data-tbsug]");
+	if (sug) void tbEdit({ op: "add", to: JSON.parse(sug.dataset["tbsug"]!) });
+});
+/** ドラッグ: 空き時間で新規作成、ブロック本体で移動、下端で終了時刻の変更（15 分刻み） */
+boardEl.addEventListener("pointerdown", (e) => {
+	const lane = (e.target as HTMLElement).closest<HTMLElement>(".rns.tbw");
+	if (!lane || e.button !== 0) return;
+	const t = e.target as HTMLElement;
+	if (t.closest(".tbx, input, .tbs")) return;
+	const blk = t.closest<HTMLElement>(".tbk:not(.done)");
+	const w = lane.closest<HTMLElement>(".tlw")!;
+	const hp = hourPx(w);
+	const y0 = e.clientY;
+	const mode = blk ? (t.closest(".tbr") ? "resize" : "move") : "create";
+	const key = blk ? tbKeyOf(blk) : null;
+	const s0 = key ? tbMin(key.start) : 0;
+	const e0 = key ? tbMin(key.end) : 0;
+	const m0 = tbMinutesAt(lane, y0);
+	let started = false;
+	let range = { start: s0, end: e0 };
+	let ghost: HTMLElement | null = null;
+	const show = (r: { start: number; end: number }) => {
+		const el = blk ?? ghost!;
+		el.style.top = `${(r.start / 60) * hp}px`;
+		el.style.height = `${Math.max(4, ((r.end - r.start) / 60) * hp - 2)}px`;
+	};
+	const move = (ev: PointerEvent) => {
+		if (!started) {
+			if (Math.abs(ev.clientY - y0) < TB_THRESHOLD) return;
+			started = true;
+			boardDragging = true;
+			if (mode === "create") {
+				ghost = document.createElement("div");
+				ghost.className = "tbk tbghost";
+				ghost.style.left = "0";
+				ghost.style.width = "100%";
+				lane.appendChild(ghost);
+			}
+		}
+		const dMin = ((ev.clientY - y0) / hp) * 60;
+		range = mode === "move" ? moveRange(s0, e0, dMin) : mode === "resize" ? resizeEnd(s0, e0, dMin) : dragRange(m0, tbMinutesAt(lane, ev.clientY));
+		show(range);
+	};
+	const end = (apply: boolean) => {
+		window.removeEventListener("pointermove", move);
+		window.removeEventListener("pointerup", up);
+		window.removeEventListener("pointercancel", cancel);
+		if (!started) return;
+		boardDragging = false;
+		if (!apply) return void (ghost?.remove(), renderBoard());
+		if (mode === "create") {
+			// 範囲が決まったので、その場でタイトルを入れて Enter で作る
+			const input = document.createElement("input");
+			input.className = "tbin";
+			input.placeholder = "ノート名";
+			ghost!.appendChild(input);
+			boardDragging = true;
+			input.focus();
+			let done = false;
+			const fin = (ok: boolean) => {
+				if (done) return;
+				done = true;
+				boardDragging = false;
+				const v = input.value.trim();
+				if (ok && v) void tbEdit({ op: "add", to: { start: fmtHm(range.start), end: fmtHm(range.end), title: v } });
+				else renderBoard();
+			};
+			input.addEventListener("keydown", (ke) => {
+				if (ke.key === "Enter" && !ke.isComposing) fin(true);
+				else if (ke.key === "Escape") fin(false);
+				ke.stopPropagation();
+			});
+			input.addEventListener("blur", () => fin(false));
+		} else if (key && (range.start !== s0 || range.end !== e0)) void tbEdit({ op: "update", key, to: { start: fmtHm(range.start), end: fmtHm(range.end), title: key.title } });
+		else renderBoard();
+	};
+	const up = () => end(true);
+	const cancel = () => end(false);
+	window.addEventListener("pointermove", move);
+	window.addEventListener("pointerup", up);
+	window.addEventListener("pointercancel", cancel);
+});
+
 /** タイムラインの表示日。null は今日。保存しない（再読込で今日に戻る） */
 let tlDate: string | null = null;
 let tlPast: { date: string; plan: VaultState["plan"]; activities: ActivitySpan[] } | null = null;
@@ -1134,14 +1310,38 @@ function timelineHtml(s: VaultState): string {
 	const lane = (list: typeof bars, cls: string) => {
 		if (!list.length) return "";
 		const n = Math.max(...list.map((b) => b.lane)) + 1;
-		return `<div class="rns ${cls}">${list
+		return `<div class="rns ${cls}" style="${colStyle(cls)}">${list
 			.map(
 				(b) =>
 					`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${hy(y(b.a))};height:${hlen(y(b.b) - y(b.a), 2, 4)};left:${(b.lane / n) * 100}%;width:${100 / n}%" ${jumpAttrs(b.cat === "worker" ? workerJump(b.termId, (id) => terms.some((t) => t.id === id)) : activityJump(b, viewDate, (nm) => s.tasks.some((t) => t.name === nm)), b.title)}${prowsAttr(b, viewDate, s)}>${esc(b.text)}</div>`,
 			)
 			.join("")}</div>`;
 	};
-	const runsHtmlBars = lane(bars, "act") + lane(agents, "ag");
+	// 列: カレンダー | タイムブロック | 活動記録 | エージェント稼働（出す列だけで幅を配る）
+	const cols = laneColumns(["cal", "tb", ...(bars.length ? ["act"] : []), ...(agents.length ? ["ag"] : [])]);
+	const col = (k: string) => cols.find((x) => x.key === k)!;
+	const colStyle = (k: string) => `left:${col(k).left}%;width:${col(k).width}%`;
+	const tbBlocks = tbCache?.date === viewDate ? tbCache.blocks : [];
+	if (tbCache?.date !== viewDate) void tbLoad(viewDate);
+	const sugs = isToday ? suggestBlocks(plan.events, tbBlocks, viewDate) : [];
+	const tbItems = [
+		...tbBlocks.map((b) => ({ kind: "b" as const, a: tbMin(b.start), b: tbMin(b.end), blk: b, sug: null })),
+		...sugs.map((g) => ({ kind: "s" as const, a: tbMin(g.start), b: tbMin(g.end), blk: null, sug: g })),
+	];
+	const tbLanes = assignLanes(tbItems);
+	const tbN = tbLanes.length ? Math.max(...tbLanes) + 1 : 1;
+	const tbHtml = `<div class="rns tb${isToday ? " tbw" : ""}" data-tbw="${isToday ? 1 : 0}" style="${colStyle("tb")}">${tbItems
+		.map((it, i) => {
+			const pos = `top:${hy(y(it.a))};height:${hlen(y(it.b) - y(it.a), 2, 4)};left:${(tbLanes[i]! / tbN) * 100}%;width:${100 / tbN}%`;
+			if (it.kind === "s")
+				return `<div class="tbs" style="${pos}" data-tbsug="${esc(JSON.stringify(it.sug))}" data-pop="${esc(`${it.sug!.start}-${it.sug!.end} ${it.sug!.title}\nカレンダーからの提案。クリックでタイムブロックにする（DailyNote の Goal に書く）`)}"><span class="tt">${esc(it.sug!.title)}</span></div>`;
+			const b = it.blk!;
+			const key = esc(JSON.stringify({ start: b.start, end: b.end, title: b.title }));
+			const edit = isToday && !b.done;
+			return `<div class="tbk${b.done ? " done" : ""}" style="${pos}" data-tbk="${key}" data-pop="${esc(`${b.start}-${b.end} ${b.title}${b.done ? "\n完了済み（編集しない）" : edit ? "\nドラッグで時間変更・ダブルクリックで名前変更" : ""}`)}"><span class="tt">${esc(b.title)}</span>${edit ? '<button class="tbx" type="button" data-tbdel title="削除（2 回押す）">×</button><i class="tbr"></i>' : ""}</div>`;
+		})
+		.join("")}</div>`;
+	const runsHtmlBars = tbHtml + lane(bars, "act") + lane(agents, "ag");
 	const hasWorker = allBars.some((b) => b.cat === "worker");
 	const hasAct = allBars.some((b) => b.cat !== "worker");
 	const runsLegend = hasAct || hasWorker
@@ -1155,12 +1355,12 @@ function timelineHtml(s: VaultState): string {
 		: "";
 	return `<div class="timeline">
 		${nav}${pastNote}
-		<div class="tlcols"><span class="c1">カレンダー（予定）</span>${bars.length ? '<span class="c2">活動記録</span>' : ""}${agents.length ? '<span class="c3">エージェント稼働</span>' : ""}</div>
+		<div class="tlcols">${cols.map((x) => `<span style="flex:0 0 ${x.width}%">${{ cal: "カレンダー（予定）", tb: "タイムブロック", act: "活動記録", ag: "エージェント稼働" }[x.key]}</span>`).join("")}</div>
 		${plan.allDay.length ? `<div class="allday">${plan.allDay.map((a) => `<span>${esc(a)}</span>`).join("")}</div>` : ""}
 		<div class="tlwrap"><div class="tlw" data-hours="${VIEW_HOURS}">
-		<div class="tl${bars.length ? " has-act" : ""}${agents.length ? " has-ag" : ""}" data-start="${startH}" data-end="${endH}" data-today="${isToday ? 1 : 0}" style="height:${hy(endH - startH)}">
+		<div class="tl" data-start="${startH}" data-end="${endH}" data-today="${isToday ? 1 : 0}" style="height:${hy(endH - startH)}">
 			${hours.map((h) => `<div class="hr" style="top:${hy(h - startH)}"><span>${h}:00</span></div>`).join("")}
-			<div class="evs">
+			<div class="evs" style="width:${col("cal").width}%">
 				${placed
 					.map((e) => {
 						const lanesN = groupLanes(e);

@@ -21,6 +21,7 @@ import { claudeCwd, listDir, probeTokens, QuickLook, resolveInput, reveal } from
 import { readSettings } from "./settings";
 import { defaultHubDeps, ensureHub, hubState } from "./sheethub";
 import { projectDir, readWorkers } from "./workers";
+import { editTimeBlock, readTimeBlocks } from "./dailynote";
 
 const MANAGER_DIR = resolve(
 	process.env["MANAGER_DIR"] ?? join(homedir(), "Documents", "Obsidian Vault", "Manager"),
@@ -80,6 +81,8 @@ const rpc = BrowserView.defineRPC<ManagerRPC>({
 			terms: () => hub.list(),
 			workers: () => readWorkers(MANAGER_DIR, hub.sessions()),
 			dayView: ({ date }) => vault.dayView(date),
+			timeblocks: ({ date }) => readTimeBlocks(MANAGER_DIR, date),
+			timeblockEdit: (req) => editTimeBlock(MANAGER_DIR, req, localDate()),
 			links: () => lastLinksValue,
 			openPath: ({ path }) => {
 				if (!isAbsolute(path) || !existsSync(path)) return { ok: false };

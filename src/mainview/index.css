@@ -1168,22 +1168,93 @@ button.gtw:hover {
 	inset: 0 0 0 4px;
 }
 /* 実行状況（活動の区間・worker）は右側のレーンに。色は timeline-runs.ts の oklch（--h） */
-.tl.has-act .evs,
-.tl.has-ag .evs {
-	right: 38%;
-}
-.tl.has-act.has-ag .evs {
-	right: 60%;
+.tl .evs {
+	right: auto;
 }
 .tl .rns {
 	position: absolute;
-	inset: 0 0 0 62%;
+	top: 0;
+	bottom: 0;
 }
-.tl.has-act.has-ag .rns.act {
-	inset: 0 30% 0 40%;
+/* タイムブロック（DailyNote の Goal 配下の行）。実線 = 確定、点線 = カレンダーからの提案 */
+.rns.tb {
+	--h: oklch(0.74 0.12 190);
+	padding: 0 3px;
+	box-sizing: border-box;
 }
-.tl.has-act.has-ag .rns.ag {
-	inset: 0 0 0 70%;
+.rns.tbw {
+	cursor: crosshair;
+}
+.tbk,
+.tbs {
+	position: absolute;
+	box-sizing: border-box;
+	padding: 1px 6px;
+	border-radius: 2px 4px 4px 2px;
+	font-size: 11px;
+	line-height: 1.35;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	color: var(--ink);
+}
+.tbk {
+	border-left: 4px solid var(--h);
+	background: color-mix(in oklch, var(--h) 30%, var(--paper-2));
+	cursor: grab;
+}
+.tbk.done {
+	opacity: 0.55;
+	cursor: default;
+	text-decoration: line-through;
+}
+.tbk.tbghost {
+	border: 1px dashed var(--h);
+	opacity: 0.8;
+}
+.tbs {
+	border: 1px dashed var(--h);
+	background: color-mix(in oklch, var(--h) 8%, transparent);
+	cursor: pointer;
+}
+.tbs:hover {
+	background: color-mix(in oklch, var(--h) 22%, transparent);
+}
+.tbk .tbx {
+	position: absolute;
+	top: 0;
+	right: 0;
+	font: inherit;
+	font-size: 10px;
+	padding: 0 4px;
+	border: 0;
+	background: none;
+	color: var(--graphite);
+	cursor: pointer;
+	opacity: 0;
+}
+.tbk:hover .tbx,
+.tbk .tbx.arm {
+	opacity: 1;
+}
+.tbk .tbx.arm {
+	color: var(--shu);
+}
+.tbk .tbr {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 5px;
+	cursor: ns-resize;
+}
+.tbin {
+	width: 100%;
+	box-sizing: border-box;
+	font: inherit;
+	color: var(--ink);
+	background: var(--paper);
+	border: 1px solid var(--h);
+	border-radius: 2px;
 }
 .rn {
 	position: absolute;
@@ -1297,17 +1368,6 @@ button.gtw:hover {
 	font-size: 11px;
 	font-weight: 600;
 	color: var(--graphite);
-}
-.tlcols .c1 {
-	flex: 1 1 0;
-}
-.tlcols .c2 {
-	flex: 0 0 38%;
-	padding-left: 6px;
-}
-.tlcols .c3 {
-	flex: 0 0 30%;
-	padding-left: 6px;
 }
 .tlpop {
 	position: fixed;
