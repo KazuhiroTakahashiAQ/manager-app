@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { addBlock, assignLanes, dragRange, formatLine, goalRange, moveRange, normHm, parseBlocks, removeBlock, resizeEnd, safeTitle, snapMin, suggestBlocks, suggestName, updateBlock, validate, yymmdd } from "./timeblock";
+import { addBlock, assignLanes, deltaMinutes, dragRange, minutesFromPointer, pctOfDay, wrapRange, formatLine, goalRange, moveRange, normHm, parseBlocks, removeBlock, resizeEnd, safeTitle, snapMin, suggestBlocks, suggestName, updateBlock, validate, yymmdd } from "./timeblock";
 
 const note = `---
 mindmap-plugin: basic
@@ -117,4 +117,53 @@ describe("時間の操作", () => {
 		expect(formatLine({ start: "9:15", end: "9:35", title: " x " })).toBe("- [ ] 09:15 - 09:35 [[x]]");
 	});
 	test("重なりは lane を分ける", () => expect(assignLanes([{ a: 0, b: 60 }, { a: 30, b: 90 }, { a: 60, b: 120 }])).toEqual([0, 1, 0]));
+});
+
+describe("座標変換（ポインタ ↔ 時刻）", () => {
+	// レーンは 0:00〜24:00 の全高。縮尺 hpx のとき height = 24 * hpx。scrollTop だけ top が上へずれる
+	const lane = (hpx: number, scroll: number, viewTop = 100) => ({ top: viewTop - scroll, height: 24 * hpx });
+	const cases: [string, number, number][] = [["等倍 36px/時", 36, 0], ["等倍・スクロールあり", 36, 216], ["拡大 120px/時", 120, 0], ["拡大・スクロールあり", 120, 840], ["縮小 14px/時", 14, 0], ["縮小・スクロールあり", 14, 50]];
+	for (const [name, hpx, scroll] of cases)
+		test(`${name}: カーソルの時刻とブロックの位置が合う`, () => {
+			const L = lane(hpx, scroll);
+			for (const hour of [0, 6.25, 9, 13.5, 23.75]) {
+				const y = L.top + hour * hpx; // その時刻の画面上の y
+				expect(minutesFromPointer(y, L.top, L.height)).toBeCloseTo(hour * 60, 5);
+				// 逆: ブロックを pctOfDay で置いたとき、その y に来る
+				expect(L.top + (pctOfDay(hour * 60) / 100) * L.height).toBeCloseTo(y, 5);
+			}
+		});
+	test("CSS zoom（矩形が倍率ぶん大きい）でも、矩形どうしの比なので合う。offsetHeight 由来の縮尺と混ぜるとずれる", () => {
+		const zoom = 1.25;
+		const hpx = 36;
+		const L = { top: 100, height: 24 * hpx * zoom }; // 矩形は zoom 後
+		const y = L.top + 9 * hpx * zoom;
+		expect(minutesFromPointer(y, L.top, L.height)).toBeCloseTo(9 * 60, 5);
+		const wrong = ((y - L.top) / hpx) * 60; // 旧: zoom 前の縮尺で割る
+		expect(wrong).not.toBeCloseTo(9 * 60, 0);
+	});
+	test("移動量も同じ矩形の高さで割る。範囲外・不正値は丸める", () => {
+		expect(deltaMinutes(36, 24 * 36)).toBeCloseTo(60);
+		expect(deltaMinutes(NaN, 100)).toBe(0);
+		expect(minutesFromPointer(-500, 0, 100)).toBe(0);
+		expect(minutesFromPointer(500, 0, 100)).toBe(1440);
+		expect(minutesFromPointer(5, 0, 0)).toBe(0);
+	});
+});
+
+describe("15 分刻み", () => {
+	test("wrapRange: 開始は切り捨て・終了は切り上げ。最小 15 分、0:00〜24:00", () => {
+		expect(wrapRange(605, 650)).toEqual({ start: 600, end: 660 });
+		expect(wrapRange(600, 600)).toEqual({ start: 600, end: 615 });
+		expect(wrapRange(1435, 1440)).toEqual({ start: 1425, end: 1440 });
+		expect(wrapRange(-5, 3)).toEqual({ start: 0, end: 15 });
+	});
+	test("作成のドラッグは、ドラッグした範囲を 15 分単位で包む", () => {
+		expect(dragRange(9 * 60 + 7, 9 * 60 + 50)).toEqual({ start: 540, end: 600 });
+		expect(dragRange(9 * 60 + 50, 9 * 60 + 7)).toEqual({ start: 540, end: 600 });
+	});
+	test("カレンダー提案の確定は、15 分刻みでない予定を外側へ丸めて包む", () => {
+		const r = suggestBlocks([{ start: "10:05", end: "10:50", title: "会議" }, { start: "11:00", end: "11:30", title: "ちょうど" }], [], "2026-11-30");
+		expect(r.map((x) => [x.start, x.end])).toEqual([["10:00", "11:00"], ["11:00", "11:30"]]);
+	});
 });

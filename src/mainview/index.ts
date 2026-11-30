@@ -14,7 +14,7 @@ import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
 import { autoRowHeightFolded, clearHeight, collapseTo1, contentBottom, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
-import { assignLanes, dragRange, fmtHm, moveRange, resizeEnd, suggestBlocks, toMin as tbMin, type TimeBlock } from "../shared/timeblock";
+import { assignLanes, deltaMinutes, dragRange, fmtHm, minutesFromPointer, moveRange, pctOfDay, resizeEnd, suggestBlocks, toMin as tbMin, type TimeBlock } from "../shared/timeblock";
 import { laneColumns } from "./timeline-fit";
 import { anchoredScrollTop, DEFAULT_HOUR_PX, fitHourPx, gestureFactor, wheelFactor, zoomHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
 import { activityJump, eventJump, jumpLabel, workerJump, type Jump } from "./timeline-jump";
@@ -295,7 +295,10 @@ function zoomTimeline(w: HTMLElement, factor: number, clientY: number) {
 	const sec = w.closest<HTMLElement>("section");
 	if (tlManualPx === null) tlManualAvail = sec?.clientHeight ?? 0;
 	tlManualPx = next;
-	const top = anchoredScrollTop(w.scrollTop, clientY - w.getBoundingClientRect().top, old, next);
+	// clientY は矩形（zoom 後）の座標、scrollTop・縮尺は zoom 前の CSS px。単位をそろえてから計算する
+	const rect = w.getBoundingClientRect();
+	const unit = rect.height > 0 ? w.offsetHeight / rect.height : 1;
+	const top = anchoredScrollTop(w.scrollTop, (clientY - rect.top) * unit, old, next);
 	wrap.style.setProperty("--hpx", `${next}px`);
 	if (!wrap.style.getPropertyValue("--tlh")) wrap.style.setProperty("--tlh", `${w.offsetHeight}px`); // 拡縮で枠（カード）の高さを変えない
 	w.scrollTop = top;
@@ -1092,10 +1095,10 @@ async function tbEdit(req: Omit<Parameters<typeof api.timeblockEdit>[0], "date">
 }
 
 const TB_THRESHOLD = 5;
-/** レーン上の y（px）→ 0:00 からの分。縮尺（px/時）は今の .tl の高さから */
+/** レーン上の y → 0:00 からの分。レーンの矩形との比で出す（CSS zoom・ピンチ・スクロールに依らない。minutesFromPointer 参照） */
 function tbMinutesAt(lane: HTMLElement, clientY: number): number {
-	const w = lane.closest<HTMLElement>(".tlw")!;
-	return ((clientY - lane.getBoundingClientRect().top) / hourPx(w)) * 60;
+	const r = lane.getBoundingClientRect();
+	return minutesFromPointer(clientY, r.top, r.height);
 }
 const tbKeyOf = (el: HTMLElement) => JSON.parse(el.dataset["tbk"]!) as { start: string; end: string; title: string };
 /** ブロックのタイトルをその場で編集する（Enter で確定、Esc・フォーカス外れで取り消し） */
@@ -1154,8 +1157,7 @@ boardEl.addEventListener("pointerdown", (e) => {
 	const t = e.target as HTMLElement;
 	if (t.closest(".tbx, input, .tbs")) return;
 	const blk = t.closest<HTMLElement>(".tbk:not(.done)");
-	const w = lane.closest<HTMLElement>(".tlw")!;
-	const hp = hourPx(w);
+	const laneH = lane.getBoundingClientRect().height;
 	const y0 = e.clientY;
 	const mode = blk ? (t.closest(".tbr") ? "resize" : "move") : "create";
 	const key = blk ? tbKeyOf(blk) : null;
@@ -1167,8 +1169,9 @@ boardEl.addEventListener("pointerdown", (e) => {
 	let ghost: HTMLElement | null = null;
 	const show = (r: { start: number; end: number }) => {
 		const el = blk ?? ghost!;
-		el.style.top = `${(r.start / 60) * hp}px`;
-		el.style.height = `${Math.max(4, ((r.end - r.start) / 60) * hp - 2)}px`;
+		// レーン高さに対する % で置く（px に直さないので zoom の影響を受けない）
+		el.style.top = `${pctOfDay(r.start)}%`;
+		el.style.height = `${pctOfDay(r.end) - pctOfDay(r.start)}%`;
 	};
 	const move = (ev: PointerEvent) => {
 		if (!started) {
@@ -1183,7 +1186,7 @@ boardEl.addEventListener("pointerdown", (e) => {
 				lane.appendChild(ghost);
 			}
 		}
-		const dMin = ((ev.clientY - y0) / hp) * 60;
+		const dMin = deltaMinutes(ev.clientY - y0, laneH);
 		range = mode === "move" ? moveRange(s0, e0, dMin) : mode === "resize" ? resizeEnd(s0, e0, dMin) : dragRange(m0, tbMinutesAt(lane, ev.clientY));
 		show(range);
 	};

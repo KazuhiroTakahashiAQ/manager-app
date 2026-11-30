@@ -148,7 +148,8 @@ export function suggestBlocks(events: readonly CalEvent[], blocks: readonly { ti
 		const title = suggestName(date, e.title);
 		if (!s || !en || toMin(s) >= toMin(en) || !safeTitle(e.title) || have.has(title) || seen.has(`${s}${en}${title}`)) continue;
 		seen.add(`${s}${en}${title}`);
-		out.push({ start: s, end: en, title });
+		const w = wrapRange(toMin(s), toMin(en)); // 予定が 15 分刻みでなければ外側へ丸めて包む
+		out.push({ start: fmtHm(w.start), end: fmtHm(w.end), title });
 	}
 	return out;
 }
@@ -157,6 +158,26 @@ export function suggestBlocks(events: readonly CalEvent[], blocks: readonly { ti
 
 export const SNAP_MIN = 15;
 export const snapMin = (min: number, step = SNAP_MIN): number => Math.round(min / step) * step;
+/** 15 分単位に外側へ丸める（開始は切り捨て、終了は切り上げ）。範囲は 0:00〜24:00、最小 15 分 */
+export function wrapRange(start: number, end: number, step = SNAP_MIN): { start: number; end: number } {
+	const lo = Math.max(0, Math.min(24 * 60 - step, Math.floor(start / step) * step));
+	const hi = Math.max(lo + step, Math.min(24 * 60, Math.ceil(end / step) * step));
+	return { start: lo, end: hi };
+}
+
+/**
+ * ポインタ位置 → 0:00 からの分。レーン（0:00〜24:00 の全高）の矩形（getBoundingClientRect）との比で出す。
+ * clientY・top・height はすべて同じ座標系（矩形由来）なので、CSS zoom（ダッシュボードの拡大）・ピンチ拡縮・スクロール量に依らず合う。
+ * offsetHeight など zoom 前の値と混ぜない（混ぜるとズームの倍率ぶんずれる）。
+ */
+export function minutesFromPointer(clientY: number, laneTop: number, laneHeight: number): number {
+	if (!(laneHeight > 0) || !Number.isFinite(clientY) || !Number.isFinite(laneTop)) return 0;
+	return Math.max(0, Math.min(24 * 60, ((clientY - laneTop) / laneHeight) * 24 * 60));
+}
+/** ポインタの移動量（px）→ 分（同じ矩形の高さで割る） */
+export const deltaMinutes = (dy: number, laneHeight: number): number => (laneHeight > 0 && Number.isFinite(dy) ? (dy / laneHeight) * 24 * 60 : 0);
+/** 0:00〜24:00 の位置（%）。レーンの高さに対する割合なので、縮尺・zoom に依らない */
+export const pctOfDay = (min: number): number => (Math.max(0, Math.min(24 * 60, min)) / (24 * 60)) * 100;
 
 /** 長さを保って移動。0:00〜24:00 に収める（はみ出す分は手前で止める） */
 export function moveRange(start: number, end: number, delta: number): { start: number; end: number } {
@@ -166,12 +187,8 @@ export function moveRange(start: number, end: number, delta: number): { start: n
 }
 /** 終了だけを動かす。最小 15 分、24:00 まで */
 export const resizeEnd = (start: number, end: number, delta: number): { start: number; end: number } => ({ start, end: Math.max(start + SNAP_MIN, Math.min(24 * 60, snapMin(end + delta))) });
-/** 空き時間のドラッグ（2 点）→ 範囲。最小 15 分 */
-export function dragRange(a: number, b: number): { start: number; end: number } {
-	const lo = Math.max(0, Math.min(24 * 60 - SNAP_MIN, snapMin(Math.min(a, b))));
-	const hi = Math.max(lo + SNAP_MIN, Math.min(24 * 60, snapMin(Math.max(a, b))));
-	return { start: lo, end: hi };
-}
+/** 空き時間のドラッグ（2 点）→ 範囲。15 分単位に外側へ丸め、最小 15 分（ドラッグした範囲を包む） */
+export const dragRange = (a: number, b: number): { start: number; end: number } => wrapRange(Math.min(a, b), Math.max(a, b));
 
 /** 重なりを横に並べる lane（開始順。終わった lane を再利用） */
 export function assignLanes(items: readonly { a: number; b: number }[]): number[] {
