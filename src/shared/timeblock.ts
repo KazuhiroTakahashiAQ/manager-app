@@ -203,3 +203,15 @@ export function assignLanes(items: readonly { a: number; b: number }[]): number[
 	}
 	return lane;
 }
+
+// ───────── 時刻の選択（入力欄の select） ─────────
+
+/** 15 分刻みの時刻（00:00〜24:00） */
+export const TIME_OPTIONS: string[] = Array.from({ length: 24 * 4 + 1 }, (_, i) => fmtHm(i * SNAP_MIN));
+/** 選択肢。今の値が 15 分刻みでなければ（外で編集された行など）、その値も選べるように加える */
+export function optionsWith(current: string): string[] {
+	const n = normHm(current);
+	return n && !TIME_OPTIONS.includes(n) ? [...TIME_OPTIONS, n].sort((a, b) => toMin(a) - toMin(b)) : TIME_OPTIONS;
+}
+/** 範囲の表示（ghost・入力欄） */
+export const rangeLabel = (start: number, end: number): string => `${fmtHm(start)} - ${fmtHm(end)}`;

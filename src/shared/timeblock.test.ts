@@ -167,3 +167,28 @@ describe("15 分刻み", () => {
 		expect(r.map((x) => [x.start, x.end])).toEqual([["10:00", "11:00"], ["11:00", "11:30"]]);
 	});
 });
+
+import { optionsWith, rangeLabel, TIME_OPTIONS } from "./timeblock";
+
+describe("時刻の選択と検証", () => {
+	test("15 分刻みの選択肢は 00:00〜24:00 の 97 個。すべて normHm を通る", () => {
+		expect(TIME_OPTIONS).toHaveLength(97);
+		expect(TIME_OPTIONS[0]).toBe("00:00");
+		expect(TIME_OPTIONS.at(-1)).toBe("24:00");
+		expect(TIME_OPTIONS.every((t) => normHm(t) === t)).toBe(true);
+	});
+	test("15 分刻みでない既存の値も選べる（順序は保つ）。不正値は足さない", () => {
+		const o = optionsWith("13:10");
+		expect(o).toHaveLength(98);
+		expect(o.indexOf("13:10")).toBe(o.indexOf("13:00") + 1);
+		expect(optionsWith("13:15")).toBe(TIME_OPTIONS);
+		expect(optionsWith("zz")).toBe(TIME_OPTIONS);
+	});
+	test("終了 ≤ 開始は不正（保存しない）。select の値でも検証できる", () => {
+		expect(validate({ start: "10:00", end: "10:00", title: "a" })).toContain("終了");
+		expect(validate({ start: "10:15", end: "10:00", title: "a" })).toContain("終了");
+		expect(validate({ start: "10:00", end: "10:15", title: "a" })).toBeNull();
+		expect(validate({ start: "23:45", end: "24:00", title: "a" })).toBeNull();
+	});
+	test("rangeLabel", () => expect(rangeLabel(795, 815)).toBe("13:15 - 13:35"));
+});

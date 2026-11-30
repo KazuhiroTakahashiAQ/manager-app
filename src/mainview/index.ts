@@ -14,7 +14,7 @@ import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
 import { autoRowHeightFolded, clearHeight, collapseTo1, contentBottom, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
-import { assignLanes, deltaMinutes, dragRange, fmtHm, minutesFromPointer, moveRange, pctOfDay, resizeEnd, suggestBlocks, toMin as tbMin, type TimeBlock } from "../shared/timeblock";
+import { assignLanes, deltaMinutes, dragRange, fmtHm, minutesFromPointer, moveRange, optionsWith, pctOfDay, rangeLabel, resizeEnd, suggestBlocks, toMin as tbMin, validate as tbValidate, type TimeBlock } from "../shared/timeblock";
 import { laneColumns } from "./timeline-fit";
 import { anchoredScrollTop, DEFAULT_HOUR_PX, fitHourPx, gestureFactor, wheelFactor, zoomHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
 import { activityJump, eventJump, jumpLabel, workerJump, type Jump } from "./timeline-jump";
@@ -1101,33 +1101,59 @@ function tbMinutesAt(lane: HTMLElement, clientY: number): number {
 	return minutesFromPointer(clientY, r.top, r.height);
 }
 const tbKeyOf = (el: HTMLElement) => JSON.parse(el.dataset["tbk"]!) as { start: string; end: string; title: string };
-/** ブロックのタイトルをその場で編集する（Enter で確定、Esc・フォーカス外れで取り消し） */
-function tbEditTitle(el: HTMLElement) {
-	const tt = el.querySelector<HTMLElement>(".tt");
-	if (!tt || el.querySelector("input")) return;
-	const key = tbKeyOf(el);
+/**
+ * 時刻（15 分刻みの選択）とノート名の入力欄。作成直後も、ダブルクリックの編集も同じ UI。
+ * Enter で確定（IME 変換中の Enter は確定にしない）、Esc・フォーカス外れで取り消し。終了 ≤ 開始などは保存せず欄に理由を出す。
+ */
+function tbEditor(anchor: HTMLElement, init: { start: string; end: string; title: string }, onOk: (v: { start: string; end: string; title: string }) => void, onCancel: () => void) {
 	boardDragging = true; // 入力中は描き直さない
-	const input = document.createElement("input");
-	input.className = "tbin";
-	input.value = key.title;
-	tt.replaceWith(input);
-	input.focus();
-	input.select();
+	const box = document.createElement("div");
+	box.className = "tbedit";
+	const sel = (cls: string, cur: string) => `<select class="${cls}">${optionsWith(cur).map((t) => `<option${t === cur ? " selected" : ""}>${t}</option>`).join("")}</select>`;
+	box.innerHTML = `<div class="tr">${sel("s", init.start)}<span>-</span>${sel("e", init.end)}</div><input class="t" placeholder="ノート名" value="${esc(init.title)}"><div class="er"></div>`;
+	document.body.appendChild(box);
+	const r = anchor.getBoundingClientRect();
+	const p = placePopup(r.right, r.top, { w: box.offsetWidth, h: box.offsetHeight }, { w: window.innerWidth, h: window.innerHeight }, 6);
+	box.style.left = `${p.left}px`;
+	box.style.top = `${p.top}px`;
+	const s = box.querySelector<HTMLSelectElement>(".s")!;
+	const e = box.querySelector<HTMLSelectElement>(".e")!;
+	const t = box.querySelector<HTMLInputElement>(".t")!;
+	const er = box.querySelector<HTMLElement>(".er")!;
+	t.focus();
+	t.select();
 	let done = false;
-	const finish = (apply: boolean) => {
-		if (done) return;
+	const close = () => {
 		done = true;
+		box.remove();
 		boardDragging = false;
-		const v = input.value.trim();
-		if (apply && v && v !== key.title) void tbEdit({ op: "update", key, to: { start: key.start, end: key.end, title: v } });
-		else renderBoard();
 	};
-	input.addEventListener("keydown", (e) => {
-		if (e.key === "Enter" && !e.isComposing) finish(true);
-		else if (e.key === "Escape") finish(false);
-		e.stopPropagation();
+	const submit = () => {
+		const v = { start: s.value, end: e.value, title: t.value.trim() };
+		const bad = tbValidate(v);
+		er.textContent = bad ?? "";
+		box.classList.toggle("bad", !!bad);
+		if (bad) return;
+		close();
+		onOk(v);
+	};
+	const cancel = () => {
+		if (done) return;
+		close();
+		onCancel();
+	};
+	box.addEventListener("keydown", (ev) => {
+		if (ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229) submit();
+		else if (ev.key === "Escape") cancel();
+		ev.stopPropagation();
 	});
-	input.addEventListener("blur", () => finish(false));
+	for (const x of [s, e]) x.addEventListener("change", () => (er.textContent = tbValidate({ start: s.value, end: e.value, title: t.value.trim() || "x" }) ?? ""));
+	box.addEventListener("focusout", () => setTimeout(() => !done && !box.contains(document.activeElement) && cancel(), 0));
+}
+function tbEditTitle(el: HTMLElement) {
+	if (document.querySelector(".tbedit")) return;
+	const key = tbKeyOf(el);
+	tbEditor(el, key, (v) => (v.start !== key.start || v.end !== key.end || v.title !== key.title ? void tbEdit({ op: "update", key, to: v }) : renderBoard()), () => renderBoard());
 }
 boardEl.addEventListener("dblclick", (e) => {
 	const el = (e.target as HTMLElement).closest<HTMLElement>(".tbw .tbk:not(.done)");
@@ -1172,6 +1198,10 @@ boardEl.addEventListener("pointerdown", (e) => {
 		// レーン高さに対する % で置く（px に直さないので zoom の影響を受けない）
 		el.style.top = `${pctOfDay(r.start)}%`;
 		el.style.height = `${pctOfDay(r.end) - pctOfDay(r.start)}%`;
+		// 15 分ごとに吸い付いた範囲の時刻を表示
+		let lab = el.querySelector<HTMLElement>(".tbt");
+		if (!lab) el.appendChild((lab = Object.assign(document.createElement("span"), { className: "tbt" })));
+		lab.textContent = rangeLabel(r.start, r.end);
 	};
 	const move = (ev: PointerEvent) => {
 		if (!started) {
@@ -1198,28 +1228,9 @@ boardEl.addEventListener("pointerdown", (e) => {
 		boardDragging = false;
 		if (!apply) return void (ghost?.remove(), renderBoard());
 		if (mode === "create") {
-			// 範囲が決まったので、その場でタイトルを入れて Enter で作る
-			const input = document.createElement("input");
-			input.className = "tbin";
-			input.placeholder = "ノート名";
-			ghost!.appendChild(input);
-			boardDragging = true;
-			input.focus();
-			let done = false;
-			const fin = (ok: boolean) => {
-				if (done) return;
-				done = true;
-				boardDragging = false;
-				const v = input.value.trim();
-				if (ok && v) void tbEdit({ op: "add", to: { start: fmtHm(range.start), end: fmtHm(range.end), title: v } });
-				else renderBoard();
-			};
-			input.addEventListener("keydown", (ke) => {
-				if (ke.key === "Enter" && !ke.isComposing) fin(true);
-				else if (ke.key === "Escape") fin(false);
-				ke.stopPropagation();
-			});
-			input.addEventListener("blur", () => fin(false));
+			// 範囲が決まったので、時刻とノート名の入力欄を出す（Enter で作る）
+			const g = ghost!;
+			tbEditor(g, { start: fmtHm(range.start), end: fmtHm(range.end), title: "" }, (v) => void tbEdit({ op: "add", to: v }), () => renderBoard());
 		} else if (key && (range.start !== s0 || range.end !== e0)) void tbEdit({ op: "update", key, to: { start: fmtHm(range.start), end: fmtHm(range.end), title: key.title } });
 		else renderBoard();
 	};
