@@ -110,3 +110,11 @@ function dist(path: string, nearDir: string): number {
 	while (k < a.length && k < b.length && a[k] === b[k]) k++;
 	return a.length + b.length - 2 * k;
 }
+
+/** 見出しの突き合わせ用の正規化（前後の空白・末尾の # を除き、小文字にする） */
+export const normHeading = (h: string): string => h.replace(/\s*#+\s*$/, "").trim().toLowerCase();
+/** 見出し一覧の中から、リンクの見出しに合う位置（0 始まり）。無ければ -1 */
+export const headingIndex = (headings: readonly string[], want: string): number => {
+	const w = normHeading(want);
+	return w ? headings.findIndex((h) => normHeading(h) === w) : -1;
+};

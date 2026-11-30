@@ -16,7 +16,7 @@ import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./bo
 import { initBoardDnd } from "./board-dnd";
 import { assignLanes, deltaMinutes, dragRange, fmtHm, minutesFromPointer, moveRange, optionsWith, pctOfDay, rangeLabel, resizeEnd, suggestBlocks, toMin as tbMin, validate as tbValidate, type TimeBlock } from "../shared/timeblock";
 import { laneColumns } from "./timeline-fit";
-import { buildLink, filterCandidates, noteCandidates, noteHue, parseLink, pushRecent, validateLink } from "../shared/notelink";
+import { buildLink, filterCandidates, headingIndex, noteCandidates, noteHue, parseLink, pushRecent, validateLink } from "../shared/notelink";
 import { anchoredScrollTop, DEFAULT_HOUR_PX, fitHourPx, gestureFactor, wheelFactor, zoomHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
 import { activityJump, eventJump, jumpLabel, workerJump, type Jump } from "./timeline-jump";
 import { placePopup, splitPop } from "./timeline-pop";
@@ -1175,6 +1175,32 @@ async function tbEdit(req: Omit<Parameters<typeof api.timeblockEdit>[0], "date">
 	renderBoard();
 }
 
+/** alt+クリックで、ブロックの [[ノート#見出し]] をタブで開く。ノートの解決は noteHeadings と同じ Obsidian の規則。作成はしない */
+async function tbOpenNote(title: string) {
+	if (!state) return;
+	const lk = parseLink(title);
+	let r: { found: boolean; path: string };
+	try {
+		r = await api.noteHeadings({ name: lk.note });
+	} catch {
+		return toast(`ノートを探せなかった: ${lk.note}`);
+	}
+	if (!r.found) return toast(`ノートが見つからない: ${lk.note}（作成はしない）`);
+	await openDoc(`${state.managerDir.replace(/\/[^/]+$/, "")}/${r.path}`);
+	if (!lk.heading) return;
+	const hs = [...docEl.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")];
+	const i = headingIndex(hs.map((h) => h.textContent ?? ""), lk.heading);
+	if (i >= 0) hs[i]!.scrollIntoView({ block: "start" });
+	else toast(`見出しが見つからない: ${lk.heading}（ノートは開いた）`);
+}
+boardEl.addEventListener("click", (e) => {
+	if (!e.altKey) return;
+	const blk = (e.target as HTMLElement).closest<HTMLElement>(".rns.tb .tbk:not(.tbghost)");
+	if (!blk?.dataset["tbk"]) return;
+	e.preventDefault();
+	void tbOpenNote((JSON.parse(blk.dataset["tbk"]) as { title: string }).title);
+});
+
 const TB_THRESHOLD = 5;
 /** レーン上の y → 0:00 からの分。レーンの矩形との比で出す（CSS zoom・ピンチ・スクロールに依らない。minutesFromPointer 参照） */
 function tbMinutesAt(lane: HTMLElement, clientY: number): number {
@@ -1352,7 +1378,7 @@ boardEl.addEventListener("click", (e) => {
 /** ドラッグ: 空き時間で新規作成、ブロック本体で移動、下端で終了時刻の変更（15 分刻み） */
 boardEl.addEventListener("pointerdown", (e) => {
 	const lane = (e.target as HTMLElement).closest<HTMLElement>(".rns.tbw");
-	if (!lane || e.button !== 0) return;
+	if (!lane || e.button !== 0 || e.altKey) return; // alt は「ノートを開く」専用。alt+ドラッグでは何も始めない（誤爆防止）
 	const t = e.target as HTMLElement;
 	if (t.closest(".tbx, input, .tbs")) return;
 	const blk = t.closest<HTMLElement>(".tbk:not(.done)");
@@ -1527,7 +1553,7 @@ function timelineHtml(s: VaultState): string {
 			const edit = isToday && !b.done;
 			const lk = parseLink(b.title);
 			const label = lk.heading ? `${lk.note} › ${lk.heading}` : lk.note;
-			return `<div class="tbk${b.done ? " done" : ""}" style="${pos};--h:oklch(0.74 0.12 ${noteHue(lk.note)})" data-tbk="${key}" data-pop="${esc(`${b.start}-${b.end} ${b.title}${b.done ? "\n完了済み（編集しない）" : edit ? "\nドラッグで時間変更・ダブルクリックで名前変更" : ""}`)}"><span class="tt">${esc(label)}</span>${edit ? '<button class="tbx" type="button" data-tbdel title="削除（2 回押す）">×</button><i class="tbr"></i>' : ""}</div>`;
+			return `<div class="tbk${b.done ? " done" : ""}" style="${pos};--h:oklch(0.74 0.12 ${noteHue(lk.note)})" data-tbk="${key}" data-pop="${esc(`${b.start}-${b.end} ${b.title}${b.done ? "\n完了済み（編集しない）" : edit ? "\nドラッグで時間変更・ダブルクリックで名前変更・alt+クリックでノートを開く" : ""}`)}"><span class="tt">${esc(label)}</span>${edit ? '<button class="tbx" type="button" data-tbdel title="削除（2 回押す）">×</button><i class="tbr"></i>' : ""}</div>`;
 		})
 		.join("")}</div>`;
 	const runsHtmlBars = tbHtml + lane(bars, "act") + lane(agents, "ag");

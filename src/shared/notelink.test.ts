@@ -68,3 +68,14 @@ describe("resolveNote（Obsidian の規則）", () => {
 		expect(resolveNote(idx, "#だけ", "")).toBeNull();
 	});
 });
+
+import { headingIndex, normHeading } from "./notelink";
+
+describe("見出しの突き合わせ（alt+クリックのジャンプ用）", () => {
+	test("大文字小文字・前後の空白・末尾の # を無視して一致を探す", () => {
+		expect(normHeading("  Agenda ## ")).toBe("agenda");
+		expect(headingIndex(["概要", "Agenda", "決定"], "agenda ")).toBe(1);
+		expect(headingIndex(["概要"], "無い")).toBe(-1);
+		expect(headingIndex(["概要"], "")).toBe(-1);
+	});
+});
