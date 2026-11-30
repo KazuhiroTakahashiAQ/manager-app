@@ -118,3 +118,15 @@ export const headingIndex = (headings: readonly string[], want: string): number 
 	const w = normHeading(want);
 	return w ? headings.findIndex((h) => normHeading(h) === w) : -1;
 };
+
+/**
+ * ノート本文の末尾に `## 見出し` を足した本文。すでに同じ見出し（レベル不問・大文字小文字と前後の空白は同一とみなす）があれば null。
+ * 既存の本文は変えない。末尾に改行が無ければ補い、空行を 1 つ空けて追記する。
+ */
+export function withHeadingAppended(md: string, heading: string): string | null {
+	const h = heading.trim();
+	if (!h || headingIndex(extractHeadings(md), h) >= 0) return null;
+	const body = md === "" ? "" : md.endsWith("\n") ? md : `${md}\n`;
+	const sep = body === "" || body.endsWith("\n\n") ? "" : "\n";
+	return `${body}${sep}## ${h}\n`;
+}

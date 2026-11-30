@@ -1170,6 +1170,7 @@ async function tbEdit(req: Omit<Parameters<typeof api.timeblockEdit>[0], "date">
 		const r = await api.timeblockEdit({ date, ...req });
 		tbCache = { date, blocks: r.blocks };
 		if (!r.ok) toast(`タイムブロック: ${r.reason ?? "失敗"}`);
+		else if (r.notice) toast(r.notice);
 	} catch (e) {
 		toast(`タイムブロック: ${String(e)}`);
 	}

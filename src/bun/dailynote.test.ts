@@ -55,3 +55,39 @@ describe("editTimeBlock（一時ディレクトリ）", () => {
 		expect(readTimeBlocks(manager, TODAY)).toEqual({ blocks: [], exists: false, hasGoal: false });
 	});
 });
+
+describe("見出しの自動追記（DailyNote の保存と連動）", () => {
+	const add = (title: string) => editTimeBlock(manager, { date: TODAY, op: "add", to: { start: "09:00", end: "09:15", title } }, TODAY);
+	test("見出し付きで確定するとノート末尾に追記して通知。同じ見出しを続けても二重に追記しない", () => {
+		writeFileSync(dailyNotePath(manager, TODAY), note);
+		writeFileSync(join(root, "ドキュメント整理.md"), "# 概要\n");
+		const r = add("ドキュメント整理#雑感");
+		expect(r.ok).toBe(true);
+		expect(r.notice).toContain("## 雑感");
+		expect(readFileSync(join(root, "ドキュメント整理.md"), "utf-8")).toBe("# 概要\n\n## 雑感\n");
+		expect(add("ドキュメント整理#雑感").notice).toBeUndefined();
+		expect(readFileSync(join(root, "ドキュメント整理.md"), "utf-8")).toBe("# 概要\n\n## 雑感\n");
+	});
+	test("ノートが無ければ作らない。DailyNote の行は保存される。見出しなしは何もしない", () => {
+		writeFileSync(dailyNotePath(manager, TODAY), note);
+		const r = add("存在しないノート#見出し");
+		expect(r.ok).toBe(true);
+		expect(r.notice).toBeUndefined();
+		expect(existsSync(join(root, "存在しないノート.md"))).toBe(false);
+		expect(readFileSync(dailyNotePath(manager, TODAY), "utf-8")).toContain("[[存在しないノート#見出し]]");
+		writeFileSync(join(root, "a.md"), "x\n");
+		expect(add("a").notice).toBeUndefined();
+		expect(readFileSync(join(root, "a.md"), "utf-8")).toBe("x\n");
+	});
+	test("更新: タイトルが変わったときだけ追記し、時間だけの変更では触らない", () => {
+		writeFileSync(dailyNotePath(manager, TODAY), note);
+		writeFileSync(join(root, "n.md"), "x\n");
+		add("n");
+		const key = { start: "09:00", end: "09:15", title: "n" };
+		const t = editTimeBlock(manager, { date: TODAY, op: "update", key, to: { start: "09:15", end: "09:30", title: "n" } }, TODAY);
+		expect(t.notice).toBeUndefined();
+		const u = editTimeBlock(manager, { date: TODAY, op: "update", key: { ...key, start: "09:15", end: "09:30" }, to: { start: "09:15", end: "09:30", title: "n#新" } }, TODAY);
+		expect(u.notice).toContain("## 新");
+		expect(readFileSync(join(root, "n.md"), "utf-8")).toBe("x\n\n## 新\n");
+	});
+});

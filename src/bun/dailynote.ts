@@ -5,6 +5,8 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
+import { appendHeadingToNote } from "./notes";
+import { parseLink } from "../shared/notelink";
 import { addBlock, parseBlocks, removeBlock, updateBlock, type BlockKey, type TimeBlock } from "../shared/timeblock";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -26,7 +28,8 @@ export function readTimeBlocks(managerDir: string, date: string): BlocksView {
 }
 
 export type EditReq = { date: string; op: "add" | "update" | "remove"; key?: BlockKey; to?: { start: string; end: string; title: string } };
-export type EditRes = { ok: boolean; reason?: string; blocks: TimeBlock[] };
+/** notice: ノートに見出しを追記したときの通知（追記の失敗は ok に影響しない。DailyNote の保存が先） */
+export type EditRes = { ok: boolean; reason?: string; blocks: TimeBlock[]; notice?: string };
 
 /** 今日の DailyNote だけ書く。today は呼び出し側が渡す（テストしやすいように） */
 export function editTimeBlock(managerDir: string, req: EditReq, today: string): EditRes {
@@ -57,5 +60,19 @@ export function editTimeBlock(managerDir: string, req: EditReq, today: string): 
 	} catch (e) {
 		return fail(`書けなかった: ${String(e)}`);
 	}
-	return { ok: true, blocks: readTimeBlocks(managerDir, req.date).blocks };
+	return { ok: true, blocks: readTimeBlocks(managerDir, req.date).blocks, notice: headingNotice(managerDir, req) };
+}
+
+/**
+ * 保存した `[[ノート#見出し]]` の見出しがノートに無ければ、ノート末尾へ追記する（ノートは作らない）。
+ * 追加と、タイトルが変わった更新のときだけ。時間だけの変更では触らない。失敗しても DailyNote の保存は済んでいる。
+ */
+function headingNotice(managerDir: string, req: EditReq): string | undefined {
+	if (!req.to || req.op === "remove" || (req.op === "update" && req.key?.title === req.to.title)) return undefined;
+	const lk = parseLink(req.to.title);
+	if (!lk.heading || !lk.note) return undefined;
+	const r = appendHeadingToNote(join(managerDir, ".."), lk.note, lk.heading);
+	if (r.status === "appended") return `「${lk.note}」に \`## ${lk.heading}\` を追記した`;
+	if (r.status === "error") return `「${lk.note}」に見出しを追記できなかった（${r.reason ?? ""}）。DailyNote の行は保存済み`;
+	return undefined;
 }

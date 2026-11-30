@@ -79,3 +79,21 @@ describe("見出しの突き合わせ（alt+クリックのジャンプ用）", 
 		expect(headingIndex(["概要"], "")).toBe(-1);
 	});
 });
+
+import { withHeadingAppended } from "./notelink";
+
+describe("withHeadingAppended", () => {
+	test("末尾に空行 + ## 見出し。既存の本文は変えない（日本語の見出し）", () => {
+		expect(withHeadingAppended("# 概要\n本文\n", "雑感")).toBe("# 概要\n本文\n\n## 雑感\n");
+	});
+	test("末尾に改行が無ければ補う。空のノートは見出しだけ。末尾がすでに空行なら増やさない", () => {
+		expect(withHeadingAppended("本文", "雑感")).toBe("本文\n\n## 雑感\n");
+		expect(withHeadingAppended("", "雑感")).toBe("## 雑感\n");
+		expect(withHeadingAppended("本文\n\n", "雑感")).toBe("本文\n\n## 雑感\n");
+	});
+	test("同じ見出しがあれば何もしない（レベル・大文字小文字・前後の空白の差は同一、同名の重複でも 1 つあれば既存）", () => {
+		expect(withHeadingAppended("### Agenda\n", "agenda ")).toBeNull();
+		expect(withHeadingAppended("# 雑感 #\n## 雑感\n", "  雑感")).toBeNull();
+		expect(withHeadingAppended("x\n", "")).toBeNull();
+	});
+});
