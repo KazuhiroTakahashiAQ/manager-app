@@ -1,7 +1,7 @@
 // 2 枚の行の左右の幅比をドラッグで変える（行の真ん中の縦ハンドル）。ダブルクリックで 50:50。
 // 比のモデルは board-layout.ts（pairKey / ratioFromPointer）。ここは DOM の操作だけ。離したときだけ commit する。
 
-import { clampHeight, pairKey, ratioFromPointer, rowKey } from "./board-layout";
+import { clampHeight, MIN_HEIGHT, pairKey, ratioFromPointer, rowKey } from "./board-layout";
 
 type Opts = {
 	root: HTMLElement;
@@ -26,9 +26,11 @@ export const heightHandleHtml = (row: readonly string[]): string =>
 	`<div class="bhres" data-bhres="${rowKey(row)}" title="ドラッグで高さを調整（ダブルクリックで自動）"></div>`;
 
 export function initBoardResize(o: Opts) {
+	let lastHeightDrag = 0;
 	o.root.addEventListener("dblclick", (e) => {
 		const hh = (e.target as HTMLElement).closest<HTMLElement>("[data-bhres]");
-		if (hh) return void o.commitHeight(hh.dataset["bhres"]!, null);
+		// 直前にドラッグで高さを変えたなら、離したときの click が dblclick になっても自動に戻さない
+		if (hh) return void (Date.now() - lastHeightDrag > 600 && o.commitHeight(hh.dataset["bhres"]!, null));
 		const h = (e.target as HTMLElement).closest<HTMLElement>("[data-bresize]");
 		if (!h || !o.enabled()) return;
 		o.commit(h.dataset["bresize"]!, 0.5);
@@ -75,14 +77,19 @@ export function initBoardResize(o: Opts) {
 		e.stopPropagation();
 		const key = h.dataset["bhres"]!;
 		const y0 = e.clientY;
+		// 開始時の実高さから連続して伸縮する（下限は、もともと下限より低い行ではその高さ。掴んだ瞬間に跳ばない）
 		const h0 = row.getBoundingClientRect().height;
+		const floor = Math.min(MIN_HEIGHT, Math.round(h0));
 		let height = 0;
 		let moved = false;
-		o.onState(true);
-		h.classList.add("on");
 		const move = (ev: PointerEvent) => {
-			height = clampHeight(h0 + ev.clientY - y0);
-			moved = true;
+			if (!moved) {
+				if (Math.abs(ev.clientY - y0) < 3) return; // ただのクリックでは何も変えない（描き直しもしない）
+				moved = true;
+				o.onState(true);
+				h.classList.add("on");
+			}
+			height = Math.max(floor, clampHeight(h0 + ev.clientY - y0));
 			row.classList.add("bfix");
 			row.style.height = `${height}px`;
 		};
@@ -90,8 +97,10 @@ export function initBoardResize(o: Opts) {
 			window.removeEventListener("pointermove", move);
 			window.removeEventListener("pointerup", up);
 			window.removeEventListener("pointercancel", cancel);
+			if (!moved) return;
+			lastHeightDrag = Date.now();
 			h.classList.remove("on");
-			if (apply && moved) o.commitHeight(key, height);
+			if (apply) o.commitHeight(key, height);
 			o.onState(false);
 		};
 		const up = () => end(true);
