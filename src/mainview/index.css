@@ -3753,3 +3753,28 @@ body.dnd-active .dock {
 	outline: 2px dashed var(--focus);
 	outline-offset: -4px;
 }
+
+/* カレンダー提案の非表示ボタン（ホバーで出る。確定の当たり判定とは別） */
+.tbs .tbsx {
+	position: absolute;
+	top: 0;
+	right: 0;
+	font: inherit;
+	font-size: 10px;
+	line-height: 1;
+	padding: 1px 4px;
+	border: 0;
+	background: none;
+	color: var(--graphite);
+	cursor: pointer;
+	opacity: 0;
+}
+.tbs:hover .tbsx {
+	opacity: 1;
+}
+.tbs .tbsx:hover {
+	color: var(--shu);
+}
+.sug-legend .link {
+	margin-left: 8px;
+}

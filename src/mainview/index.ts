@@ -16,6 +16,7 @@ import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./bo
 import { initBoardDnd } from "./board-dnd";
 import { assignLanes, deltaMinutes, dragRange, fmtHm, minutesFromPointer, moveRange, optionsWith, pctOfDay, rangeLabel, resizeEnd, suggestBlocks, toMin as tbMin, validate as tbValidate, type TimeBlock } from "../shared/timeblock";
 import { laneColumns } from "./timeline-fit";
+import { hide as hideSug, parsePrefs, prune as pruneSug, restore as restoreSug, serializePrefs, visibleSuggestions, type SuggestPrefs } from "../shared/sugghide";
 import { buildLink, filterCandidates, headingIndex, noteCandidates, noteHue, parseLink, pushRecent, validateLink } from "../shared/notelink";
 import { anchoredScrollTop, DEFAULT_HOUR_PX, fitHourPx, gestureFactor, wheelFactor, zoomHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
 import { activityJump, eventJump, jumpLabel, workerJump, type Jump } from "./timeline-jump";
@@ -1368,6 +1369,17 @@ boardEl.addEventListener("click", (e) => {
 		}, 3000);
 		return;
 	}
+	if (state && t.closest(".tbw [data-tbsugx]")) {
+		// × は確定しない。この提案だけ非表示にする
+		sugPrefs = hideSug(sugPrefs, state.today, sugOf(t));
+		sugSave();
+		return renderBoard();
+	}
+	if (state && t.closest("[data-sugrestore]")) {
+		sugPrefs = restoreSug(sugPrefs, state.today);
+		sugSave();
+		return renderBoard();
+	}
 	const sug = t.closest<HTMLElement>(".tbw [data-tbsug]");
 	if (sug && !document.querySelector(".tbedit")) {
 		// 提案も同じ入力欄を通す。ノート名は `yymmdd 予定名` が初期値で、既存のノートに変えられる
@@ -1438,6 +1450,31 @@ boardEl.addEventListener("pointerdown", (e) => {
 	window.addEventListener("pointermove", move);
 	window.addEventListener("pointerup", up);
 	window.addEventListener("pointercancel", cancel);
+});
+
+// カレンダー提案（点線）の表示設定と非表示（日付 × 提案単位。localStorage の tbSuggest。14 日で掃除）
+let sugPrefs: SuggestPrefs = state0Prune(parsePrefs(load("tbSuggest")));
+function state0Prune(p: SuggestPrefs): SuggestPrefs {
+	const d = new Date();
+	const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+	return pruneSug(p, today);
+}
+const sugSave = () => store("tbSuggest", serializePrefs(sugPrefs));
+const sugOf = (el: HTMLElement) => JSON.parse(el.closest<HTMLElement>("[data-tbsug]")!.dataset["tbsug"]!) as { start: string; end: string; title: string };
+boardEl.addEventListener("change", (e) => {
+	const el = e.target as HTMLInputElement;
+	if (!("sugshow" in el.dataset)) return;
+	sugPrefs = { ...sugPrefs, show: el.checked };
+	sugSave();
+	renderBoard();
+});
+boardEl.addEventListener("contextmenu", (e) => {
+	const sug = (e.target as HTMLElement).closest<HTMLElement>(".tbw [data-tbsug]");
+	if (!sug || !state) return;
+	e.preventDefault();
+	sugPrefs = hideSug(sugPrefs, state.today, sugOf(sug));
+	sugSave();
+	renderBoard();
 });
 
 /** タイムラインの表示日。null は今日。保存しない（再読込で今日に戻る） */
@@ -1536,7 +1573,8 @@ function timelineHtml(s: VaultState): string {
 	const colStyle = (k: string) => `left:${col(k).left}%;width:${col(k).width}%`;
 	const tbBlocks = tbCache?.date === viewDate ? tbCache.blocks : [];
 	if (tbCache?.date !== viewDate) void tbLoad(viewDate);
-	const sugs = isToday ? suggestBlocks(plan.events, tbBlocks, viewDate) : [];
+	const allSugs = isToday ? suggestBlocks(plan.events, tbBlocks, viewDate) : [];
+	const { shown: sugs, hiddenCount: sugHidden } = visibleSuggestions(allSugs, sugPrefs, viewDate);
 	const tbItems = [
 		...tbBlocks.map((b) => ({ kind: "b" as const, a: tbMin(b.start), b: tbMin(b.end), blk: b, sug: null })),
 		...sugs.map((g) => ({ kind: "s" as const, a: tbMin(g.start), b: tbMin(g.end), blk: null, sug: g })),
@@ -1547,7 +1585,7 @@ function timelineHtml(s: VaultState): string {
 		.map((it, i) => {
 			const pos = `top:${hy(y(it.a))};height:${hlen(y(it.b) - y(it.a), 2, 4)};left:calc((100% - var(--gap)) * ${tbLanes[i]! / tbN});width:calc((100% - var(--gap)) / ${tbN})`; // 右端に新規作成用の余白（--gap）を空ける
 			if (it.kind === "s")
-				return `<div class="tbs" style="${pos}" data-tbsug="${esc(JSON.stringify(it.sug))}" data-pop="${esc(`${it.sug!.start}-${it.sug!.end} ${it.sug!.title}\nカレンダーからの提案。クリックでタイムブロックにする（DailyNote の Goal に書く）`)}"><span class="tt">${esc(it.sug!.title)}</span></div>`;
+				return `<div class="tbs" style="${pos}" data-tbsug="${esc(JSON.stringify(it.sug))}" data-pop="${esc(`${it.sug!.start}-${it.sug!.end} ${it.sug!.title}\nカレンダーからの提案。クリックでタイムブロックにする（DailyNote の Goal に書く）`)}"><span class="tt">${esc(it.sug!.title)}</span><button class="tbsx" type="button" data-tbsugx title="この提案を非表示にする">×</button></div>`;
 			const b = it.blk!;
 			const key = esc(JSON.stringify({ start: b.start, end: b.end, title: b.title }));
 			const edit = isToday && !b.done;
@@ -1597,6 +1635,7 @@ function timelineHtml(s: VaultState): string {
 				: past ? "" : '<p class="none">予定なし（calendar/upcoming.md）</p>'
 		}
 		${runsLegend}
+		${allSugs.length ? `<div class="legend sug-legend"><label><input type="checkbox" data-sugshow${sugPrefs.show ? " checked" : ""}> カレンダーの提案を表示</label>${sugHidden ? `<button class="link" type="button" data-sugrestore>非表示 ${sugHidden} 件を戻す</button>` : ""}</div>` : ""}
 	</div>`;
 }
 
