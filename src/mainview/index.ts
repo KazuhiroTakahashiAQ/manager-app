@@ -11,7 +11,7 @@ import { nextMode } from "./mode-cycle";
 import { PeopleTab } from "./people-tab";
 import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
 import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
-import { autoRowHeightFolded, collapseTo1, contentBottom, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
+import { autoRowHeightFolded, clearHeight, collapseTo1, contentBottom, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
 import { DEFAULT_HOUR_PX, fitHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
@@ -1512,6 +1512,16 @@ boardEl.addEventListener("click", (e) => {
 		else folded.add(key);
 		store("folded", JSON.stringify([...folded]));
 		fold.parentElement?.classList.toggle("folded", folded.has(key));
+		// 開閉は「内容に合わせて詰める・伸ばす」操作。その行に手で固定した高さがあれば解く（固定のままだとカードが閉じ込められて大きさが変わらない）
+		const row = fold.parentElement?.parentElement;
+		const rk = row ? rowKey([...row.children].filter((x) => x.matches("section[data-key]")).map((x) => (x as HTMLElement).dataset["key"]!)) : "";
+		const cleared = clearHeight(boardHeights, rk);
+		if (cleared !== boardHeights) {
+			boardHeights = cleared;
+			saveBoard();
+			renderBoard();
+			return;
+		}
 		resyncBoard(); // 開閉で内容高が変わるので、行の自動高さとタイムラインの縮尺を測り直す
 		return;
 	}

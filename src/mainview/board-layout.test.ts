@@ -203,3 +203,17 @@ describe("折りたたみと行の高さ", () => {
 		expect(autoRowHeightFolded([{ h: NaN, folded: false }, { h: 1, folded: false }])).toBeNull();
 	});
 });
+
+import { clearHeight } from "./board-layout";
+
+describe("clearHeight（開閉で行の固定高さを解く）", () => {
+	test("その行の固定だけ消す。元は変えない", () => {
+		const h = { "a|b": 825, c: 120 };
+		expect(clearHeight(h, "a|b")).toEqual({ c: 120 });
+		expect(h).toEqual({ "a|b": 825, c: 120 });
+	});
+	test("固定が無ければ同じ参照（保存・再描画しない）", () => {
+		const h = { c: 120 };
+		expect(clearHeight(h, "zzz")).toBe(h);
+	});
+});

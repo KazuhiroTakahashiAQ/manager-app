@@ -208,3 +208,13 @@ export function autoRowHeightFolded(cards: readonly { h: number; folded: boolean
 	if (open.length === 1) return Math.ceil(open[0]!.h);
 	return Math.ceil(Math.max(...cards.map((c) => c.h)));
 }
+
+/**
+ * 行の高さの固定を解く（開閉の操作で、固定した高さにカードが閉じ込められないようにする）。
+ * 固定が無ければ同じ参照を返す（保存・再描画は不要）。
+ */
+export function clearHeight(heights: Heights, key: string): Heights {
+	if (!(key in heights)) return heights;
+	const { [key]: _drop, ...rest } = heights;
+	return rest;
+}
