@@ -64,3 +64,51 @@ describe("過去日", () => {
 	});
 	test("データ無し（活動も worker も無い）は空", () => expect(buildRunBars([], [], day, at(12), labels, false)).toEqual([]));
 });
+
+import { fmtDur, longestItem, mergeSpans, popRows, POP_ROWS_MAX } from "./timeline-runs";
+
+describe("活動のまとめ", () => {
+	const A = (from: string, to: string, label: string, summary = "") => ({ from, to, label, task: "", app: "App", summary });
+	test("同じカテゴリの連続・隙間 5 分以内はまとめる。6 分以上は分ける", () => {
+		const bars = buildRunBars([A("09:00", "09:30", "related"), A("09:30", "10:00", "related"), A("10:05", "10:20", "related"), A("10:26", "10:40", "related")], [], day, at(12), labels);
+		expect(bars.map((b) => [b.a, b.b, b.items.length])).toEqual([[540, 620, 3], [626, 641, 1]]);
+	});
+	test("別カテゴリが挟まればまとめない", () => {
+		const bars = buildRunBars([A("09:00", "09:30", "task"), A("09:30", "09:40", "off"), A("09:40", "10:00", "task")], [], day, at(12), labels);
+		expect(bars.map((b) => [b.cat, b.items.length])).toEqual([["task", 1], ["off", 1], ["task", 1]]);
+	});
+	test("まとめたバーは開始＝最初・終了＝最後。ラベルは「カテゴリ 合計時間」、タイトルに区間数", () => {
+		const [b] = buildRunBars([A("09:00", "09:30", "related", "a"), A("09:30", "10:20", "related", "長い")], [], day, at(12), labels);
+		expect([b!.a, b!.b, b!.text]).toEqual([540, 620, "関連の仕事 1h20m"]);
+		expect(b!.title).toContain("09:00-10:20");
+		expect(b!.title).toContain("2 区間");
+		expect(b!.summary).toBe("長い"); // 代表は最長の区間
+	});
+	test("1 区間だけのバーは従来どおり（要約をラベルに）", () => {
+		const [b] = buildRunBars([A("09:00", "09:30", "task", "要約")], [], day, at(12), labels);
+		expect([b!.text, b!.items.length]).toEqual(["App · 要約", 1]);
+	});
+	test("日末（24:00）までの区間も扱える。worker はまとめない", () => {
+		const w = (id: string, s: number) => ({ id, type: "x", description: "", state: "done", startedAt: at(10, s), endedAt: at(10, s + 5) });
+		const bars = buildRunBars([A("23:30", "24:00", "idle")], [w("1", 0), w("2", 6)], day, at(12), labels);
+		expect(bars.filter((b) => b.cat === "worker")).toHaveLength(2);
+		expect(bars.find((b) => b.cat === "idle")!.b).toBe(1440);
+	});
+	test("mergeSpans は入力の順序に依らない。lane はまとめた後のバーで決まる", () => {
+		const raw = (a: number, b: number) => ({ cat: "task" as const, from: "", to: "", a, b, task: "", app: "", summary: "" });
+		expect(mergeSpans([raw(60, 70), raw(0, 10), raw(10, 20)])).toHaveLength(2);
+		const bars = buildRunBars([A("09:00", "09:30", "task"), A("09:30", "10:00", "task"), A("09:45", "10:30", "related")], [], day, at(12), labels);
+		expect(bars.map((b) => b.lane)).toEqual([0, 1]);
+	});
+	test("ポップアップの区間は上限まで。あふれは件数", () => {
+		const items = Array.from({ length: 20 }, (_, i) => ({ from: "", to: "", a: i, b: i + 1, task: "", app: "", summary: "" }));
+		expect(popRows(items)).toMatchObject({ more: 20 - POP_ROWS_MAX });
+		expect(popRows(items).rows).toHaveLength(POP_ROWS_MAX);
+		expect(popRows(items.slice(0, 3)).more).toBe(0);
+	});
+	test("longestItem と fmtDur", () => {
+		const it = (a: number, b: number) => ({ from: "", to: "", a, b, task: "", app: "", summary: String(a) });
+		expect(longestItem([it(0, 10), it(10, 40), it(40, 70)]).summary).toBe("10");
+		expect([fmtDur(80), fmtDur(45), fmtDur(120), fmtDur(0)]).toEqual(["1h20m", "45m", "2h", "0m"]);
+	});
+});

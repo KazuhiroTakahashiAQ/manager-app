@@ -18,7 +18,7 @@ import { DEFAULT_HOUR_PX, fitHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VI
 import { activityJump, eventJump, jumpLabel, workerJump, type Jump } from "./timeline-jump";
 import { placePopup, splitPop } from "./timeline-pop";
 import { canNext, canPrev, earliestDay, hasPlanRange, isLiveDay, shiftDay } from "./timeline-day";
-import { buildRunBars, parseVis, RUN_CATS, runColor, serializeVis, visibleBars, type RunCat, type RunsVis } from "./timeline-runs";
+import { buildRunBars, fmtDur, popRows, parseVis, RUN_CATS, runColor, serializeVis, visibleBars, type RunCat, type RunsVis } from "./timeline-runs";
 import { IDEAS_LABEL, IDEAS_TAB } from "./ideas-view";
 import { IdeasTab } from "./ideas-tab";
 import { childLabel, clampNameW, NAME_W_KEY, parseNameW } from "./wbs-name";
@@ -916,42 +916,82 @@ const popMove = (x: number, y: number) => {
 	tlPop.style.left = `${p.left}px`;
 	tlPop.style.top = `${p.top}px`;
 };
+let popTimer = 0;
+const popHide = () => {
+	tlPop.hidden = true;
+	tlPop.classList.remove("rows");
+};
+/** 区間の一覧を持つポップアップは、バーからポップアップへカーソルを移せるよう少し猶予をおいて消す */
+const popHideSoon = () => {
+	clearTimeout(popTimer);
+	popTimer = window.setTimeout(popHide, tlPop.classList.contains("rows") ? 250 : 0);
+};
 boardEl.addEventListener("pointerover", (e) => {
 	const el = (e.target as HTMLElement).closest<HTMLElement>("[data-pop]");
 	if (!el || !boardEl.contains(el)) return;
+	clearTimeout(popTimer);
 	const { head, rest } = splitPop(el.dataset["pop"] ?? "");
-	tlPop.innerHTML = `<b>${esc(head)}</b>${rest ? `<span>${esc(rest)}</span>` : ""}`;
+	let rows: { t: string; j: string }[] = [];
+	try {
+		rows = el.dataset["prows"] ? (JSON.parse(el.dataset["prows"]) as typeof rows) : [];
+	} catch {}
+	tlPop.classList.toggle("rows", rows.length > 0);
+	tlPop.innerHTML = `<b>${esc(head)}</b>${rows.map((r) => `<div class="r"${r.j ? ` data-pjump="${esc(r.j)}"` : ""}>${esc(r.t)}</div>`).join("")}${rest ? `<span>${esc(rest)}</span>` : ""}`;
 	tlPop.hidden = false;
 	popMove(e.clientX, e.clientY);
 });
 boardEl.addEventListener("pointermove", (e) => {
-	if (!tlPop.hidden && (e.target as HTMLElement).closest("[data-pop]")) popMove(e.clientX, e.clientY);
+	// 一覧つきは動かさない（カーソルを移せるように）
+	if (!tlPop.hidden && !tlPop.classList.contains("rows") && (e.target as HTMLElement).closest("[data-pop]")) popMove(e.clientX, e.clientY);
 });
 boardEl.addEventListener("pointerout", (e) => {
 	const to = e.relatedTarget as HTMLElement | null;
-	if (!to?.closest?.("[data-pop]")) tlPop.hidden = true;
+	if (!to?.closest?.("[data-pop]")) popHideSoon();
 });
-boardEl.addEventListener("pointerleave", () => (tlPop.hidden = true));
+boardEl.addEventListener("pointerleave", (e) => {
+	if (!(e.relatedTarget as HTMLElement | null)?.closest?.(".tlpop")) popHideSoon();
+});
+tlPop.addEventListener("pointerenter", () => clearTimeout(popTimer));
+tlPop.addEventListener("pointerleave", popHideSoon);
+tlPop.addEventListener("click", (e) => {
+	const r = (e.target as HTMLElement).closest<HTMLElement>("[data-pjump]");
+	if (r) doJump(r.dataset["pjump"]!);
+});
 
 /** バーの属性：ジャンプ先（data-jump）とポップアップ（data-pop。クリックの結果も 1 行出す）。ジャンプ先が無ければ nojump（pointer にしない） */
 function jumpAttrs(j: Jump, pop: string): string {
 	const popText = `${pop}\n${jumpLabel(j)}`;
 	return j.type === "none" ? `data-nojump data-pop="${esc(popText)}"` : `data-jump="${esc(`${j.type}:${j.target}`)}" data-pop="${esc(popText)}"`;
 }
+/** まとめたバーのポップアップの区間一覧（各行から個別の元データへジャンプできる）。1 区間だけなら付けない */
+function prowsAttr(b: { items: { from: string; to: string; a: number; b: number; task: string; app: string; summary: string }[] }, date: string, s: VaultState): string {
+	if (b.items.length < 2) return "";
+	const { rows, more } = popRows(b.items);
+	const list = rows.map((it) => {
+		const j = activityJump(it, date, (n) => s.tasks.some((t) => t.name === n));
+		const what = [it.app, it.summary].filter(Boolean).join(" · ");
+		return { t: `${it.from}-${it.to}（${fmtDur(it.b - it.a)}） ${what}${it.task ? ` [${it.task}]` : ""}`, j: j.type === "none" ? "" : `${j.type}:${j.target}` };
+	});
+	if (more) list.push({ t: `ほか ${more} 件`, j: "" });
+	return ` data-prows="${esc(JSON.stringify(list))}"`;
+}
 /** バーのクリック：ジャンプ先の種類ごとに既存の開き方に合わせる */
 boardEl.addEventListener("click", (e) => {
 	const t = e.target as HTMLElement;
 	if (t.closest("a, button")) return;
 	const el = t.closest<HTMLElement>("[data-jump]");
-	if (!el || !state) return;
-	const raw = el.dataset["jump"]!;
+	if (el) doJump(el.dataset["jump"]!);
+});
+function doJump(raw: string) {
+	if (!state) return;
 	const k = raw.slice(0, raw.indexOf(":"));
 	const target = raw.slice(raw.indexOf(":") + 1);
 	if (k === "doc") void openDoc(target);
 	else if (k === "url" || k === "file") openLink(k, target);
 	else if (k === "term") void showTerm(target);
 	else if (k === "log") void api.openPath({ path: `${state.managerDir}/${target}` }).then((r) => !r.ok && toast(`開けなかった: ${target}`));
-});
+	tlPop.hidden = true;
+}
 
 /** タイムラインの表示日。null は今日。保存しない（再読込で今日に戻る） */
 let tlDate: string | null = null;
@@ -1037,7 +1077,7 @@ function timelineHtml(s: VaultState): string {
 		? `<div class="rns">${bars
 				.map(
 					(b) =>
-						`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${hy(y(b.a))};height:${hlen(y(b.b) - y(b.a), 2, 14)};left:${(b.lane / barLanes) * 100}%;width:${100 / barLanes}%" ${jumpAttrs(b.cat === "worker" ? workerJump(b.termId, (id) => terms.some((t) => t.id === id)) : activityJump(b, viewDate, (n) => s.tasks.some((t) => t.name === n)), b.title)}>${esc(b.text)}</div>`,
+						`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${hy(y(b.a))};height:${hlen(y(b.b) - y(b.a), 2, 14)};left:${(b.lane / barLanes) * 100}%;width:${100 / barLanes}%" ${jumpAttrs(b.cat === "worker" ? workerJump(b.termId, (id) => terms.some((t) => t.id === id)) : activityJump(b, viewDate, (n) => s.tasks.some((t) => t.name === n)), b.title)}${prowsAttr(b, viewDate, s)}>${esc(b.text)}</div>`,
 				)
 				.join("")}</div>`
 		: "";

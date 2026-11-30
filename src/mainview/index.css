@@ -1310,6 +1310,20 @@ button.gtw:hover {
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+.tlpop.rows {
+	pointer-events: auto; /* 区間の行をクリックできる */
+}
+.tlpop .r {
+	margin-top: 2px;
+	padding: 1px 4px;
+	border-radius: 3px;
+}
+.tlpop .r[data-pjump] {
+	cursor: pointer;
+}
+.tlpop .r[data-pjump]:hover {
+	background: color-mix(in oklch, var(--focus) 25%, transparent);
+}
 .tlpop[hidden] {
 	display: none;
 }
