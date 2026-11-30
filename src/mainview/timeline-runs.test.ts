@@ -121,3 +121,33 @@ describe("活動のまとめ", () => {
 		expect([fmtDur(80), fmtDur(45), fmtDur(120), fmtDur(0)]).toEqual(["1h20m", "45m", "2h", "0m"]);
 	});
 });
+
+describe("元データが重ならなければ、バーも重ならない（実データの形）", () => {
+	// state/activity/2026-11-27.jsonl の先頭と同じ形：5 分・10 分の短い区間が連続する
+	const rows: [string, string, string][] = [
+		["09:00", "09:05", "related"],
+		["09:05", "09:15", "related"],
+		["09:15", "09:20", "task"],
+		["09:20", "09:25", "off"],
+		["09:25", "09:35", "related"],
+		["09:35", "09:40", "related"],
+		["09:40", "09:45", "idle"],
+		["09:45", "09:50", "related"],
+	];
+	const acts = rows.map(([from, to, label]) => ({ from, to, label, task: "", app: "App", summary: "s" }));
+	test("5 分の区間を 15 分に伸ばしても次のバーと時間で交差しない。lane は 1 本のまま", () => {
+		const bars = buildRunBars(acts, [], day, at(12), labels);
+		for (let i = 0; i < bars.length; i++) for (let j = i + 1; j < bars.length; j++) expect(bars[i]!.a < bars[j]!.b && bars[j]!.a < bars[i]!.b).toBe(false);
+		expect(new Set(bars.map((b) => b.lane))).toEqual(new Set([0]));
+		// 09:15-09:20 の task は 15 分に伸ばさず、次の off の開始（09:20）で止まる
+		expect(bars.find((b) => b.cat === "task")).toMatchObject({ a: 555, b: 560 });
+	});
+	test("まとめるときの隙間は元の区間の終わりで数える（伸ばした終わりではない）", () => {
+		const bars = buildRunBars([act("09:00", "09:03", "task"), act("09:10", "09:20", "task")], [], day, at(12), labels);
+		expect(bars).toHaveLength(2); // 隙間 7 分 > 5 分。伸ばした終わり(09:15)で数えるとまとまってしまう
+	});
+	test("元データ自体が重なっているときだけ lane で横に分ける", () => {
+		const bars = buildRunBars([act("09:00", "09:30", "task"), act("09:20", "09:40", "off")], [], day, at(12), labels);
+		expect(bars.map((b) => b.lane)).toEqual([0, 1]);
+	});
+});

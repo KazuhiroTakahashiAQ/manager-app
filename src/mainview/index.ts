@@ -1080,7 +1080,7 @@ function timelineHtml(s: VaultState): string {
 		return `<div class="rns ${cls}">${list
 			.map(
 				(b) =>
-					`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${hy(y(b.a))};height:${hlen(y(b.b) - y(b.a), 2, 14)};left:${(b.lane / n) * 100}%;width:${100 / n}%" ${jumpAttrs(b.cat === "worker" ? workerJump(b.termId, (id) => terms.some((t) => t.id === id)) : activityJump(b, viewDate, (nm) => s.tasks.some((t) => t.name === nm)), b.title)}${prowsAttr(b, viewDate, s)}>${esc(b.text)}</div>`,
+					`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${hy(y(b.a))};height:${hlen(y(b.b) - y(b.a), 2, 4)};left:${(b.lane / n) * 100}%;width:${100 / n}%" ${jumpAttrs(b.cat === "worker" ? workerJump(b.termId, (id) => terms.some((t) => t.id === id)) : activityJump(b, viewDate, (nm) => s.tasks.some((t) => t.name === nm)), b.title)}${prowsAttr(b, viewDate, s)}>${esc(b.text)}</div>`,
 			)
 			.join("")}</div>`;
 	};

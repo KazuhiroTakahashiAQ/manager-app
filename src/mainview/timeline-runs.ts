@@ -85,9 +85,16 @@ export function buildRunBars(acts: readonly Act[], workers: readonly Wk[], day: 
 	for (const x of acts) {
 		if (!known.has(x.label) || x.label === "worker" || !isHm(x.from) || !isHm(x.to)) continue;
 		const a = toMin(x.from);
-		raws.push({ cat: x.label as RunCat, from: x.from, to: x.to, a, b: Math.max(toMin(x.to), a + MIN_LEN), task: x.task ?? "", app: x.app ?? "", summary: x.summary ?? "" });
+		raws.push({ cat: x.label as RunCat, from: x.from, to: x.to, a, b: Math.max(toMin(x.to), a), task: x.task ?? "", app: x.app ?? "", summary: x.summary ?? "" });
 	}
-	mergeSpans(raws).forEach((g, i) => {
+	// 短い区間（5 分など）を読める長さに伸ばすとき、次の区間の開始までで止める（伸ばした分が次のバーと時間で重ならないように）。
+	// 元の区間どうしが重なっているときだけ、重なりが残り、lane で横に並べる
+	const groups = mergeSpans(raws);
+	groups.forEach((g, i) => {
+		const next = groups[i + 1]?.a ?? Infinity;
+		g.b = Math.max(g.b, Math.min(g.a + MIN_LEN, next));
+	});
+	groups.forEach((g, i) => {
 		const rep = longestItem(g.items);
 		const label = labels[g.cat] ?? g.cat;
 		const what = [rep.task, rep.app, rep.summary].filter(Boolean).join(" · ");
@@ -100,7 +107,7 @@ export function buildRunBars(acts: readonly Act[], workers: readonly Wk[], day: 
 			a: g.a,
 			b: g.b,
 			text: many ? `${label} ${fmtDur(total)}` : what || label,
-			title: many ? `${hm2(g.a)}-${hm2(g.b)} ${label} 合計 ${fmtDur(total)}・${g.items.length} 区間` : `${rep.from}-${rep.to} ${label}${what ? `\n${what}` : ""}`,
+			title: many ? `${hm2(g.a)}-${hm2(Math.max(...g.items.map((it) => it.b)))} ${label} 合計 ${fmtDur(total)}・${g.items.length} 区間` : `${rep.from}-${rep.to} ${label}${what ? `\n${what}` : ""}`,
 			live: false,
 			task: rep.task,
 			summary: rep.summary,
