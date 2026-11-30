@@ -217,3 +217,42 @@ describe("clearHeight（開閉で行の固定高さを解く）", () => {
 		expect(clearHeight(h, "zzz")).toBe(h);
 	});
 });
+
+import { addCardAt, isMdId, isMdPath, mdId, mdPathOf, parseMdCards, removeCard } from "./board-layout";
+
+describe("md カード", () => {
+	const p = "/Users/x/vault/メモ.md";
+	test("ID は md:<パス>。受けるのは絶対パスの .md だけ", () => {
+		expect(mdId(p)).toBe(`md:${p}`);
+		expect(isMdId(mdId(p))).toBe(true);
+		expect(mdPathOf(mdId(p))).toBe(p);
+		expect(isMdPath(p)).toBe(true);
+		expect(isMdPath("rel/a.md")).toBe(false);
+		expect(isMdPath("/a/b.txt")).toBe(false);
+		expect(isMdPath("/a/B.MD")).toBe(true);
+	});
+	test("保存値の md は、重複・不正を捨てて読む。無い旧い値は空", () => {
+		expect(parseMdCards(`{"v":2,"rows":[],"md":["${p}","${p}","rel.md",3,"/a.txt"]}`)).toEqual([p]);
+		expect(parseMdCards('{"v":2,"rows":[["a"]]}')).toEqual([]);
+		expect(parseMdCards("{")).toEqual([]);
+		expect(parseMdCards("[]")).toEqual([]);
+	});
+	test("serialize と往復できる（md の ID も並びに残り、ids に渡せば読める）", () => {
+		const layout = [["a"], [mdId(p), "b"]];
+		const raw = serializeLayout(layout, {}, {}, [p]);
+		expect(JSON.parse(raw).md).toEqual([p]);
+		expect(parseLayout(raw, ["a", "b", mdId(p)])).toEqual(layout);
+		expect(JSON.parse(serializeLayout(layout)).md).toBeUndefined();
+	});
+	test("追加: 末尾に足してから置き先へ。再ドロップは位置を変える（1 枚のまま）", () => {
+		const l = addCardAt(one, mdId(p), { kind: "new", at: 1 });
+		expect(l).toEqual([["a"], [mdId(p)], ["b"], ["c"], ["d"]]);
+		const again = addCardAt(l, mdId(p), { kind: "join", row: 0, side: "right" });
+		expect(again).toEqual([["a", mdId(p)], ["b"], ["c"], ["d"]]);
+		expect(again.flat().filter((x) => x === mdId(p))).toHaveLength(1);
+	});
+	test("閉じる: カードを消し、空になった行も消える", () => {
+		expect(removeCard([["a"], [mdId(p)], ["b"]], mdId(p))).toEqual([["a"], ["b"]]);
+		expect(removeCard([["a", mdId(p)]], mdId(p))).toEqual([["a"]]);
+	});
+});

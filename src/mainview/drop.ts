@@ -18,6 +18,9 @@ type DropOptions = {
 	api: DropApi;
 	/** ターミナルのカード */
 	dock: HTMLElement;
+	/** ダッシュボード（md ファイルを落とすとカードになる）。パスは .md のものだけ渡す */
+	board?: HTMLElement;
+	onMd?: (paths: string[], x: number, y: number) => void;
 	/** アクティブな端末に貼る（送信しない） */
 	paste: (text: string) => void;
 	toast: (text: string) => void;
@@ -32,7 +35,7 @@ export function initDrop(o: DropOptions) {
 	let overEl: HTMLElement | null = null;
 	let clearTimer = 0;
 
-	const zoneOf = (target: EventTarget | null): HTMLElement | null => (target instanceof Node && o.dock.contains(target) ? o.dock : null);
+	const zoneOf = (target: EventTarget | null): HTMLElement | null => (target instanceof Node ? (o.dock.contains(target) ? o.dock : o.board?.contains(target) ? o.board : null) : null);
 
 	const setOver = (el: HTMLElement | null) => {
 		if (overEl === el) return;
@@ -86,6 +89,8 @@ export function initDrop(o: DropOptions) {
 			e.preventDefault();
 			e.stopPropagation();
 			if (!dt) return;
+			const toBoard = hit === o.board;
+			const at = { x: e.clientX, y: e.clientY };
 			// dataTransfer は drop の間しか読めないので、先に同期で取り出しておく
 			const files = Array.from(dt.files);
 			const uriList = dt.getData("text/uri-list");
@@ -94,6 +99,14 @@ export function initDrop(o: DropOptions) {
 				try {
 					const payload = await collect(o.api, files, uriList, plain);
 					if (!payload) return;
+					if (toBoard) {
+						// ダッシュボードへ: .md のパスだけ受ける（パスが取れないものは見送り）
+						const paths = payload.kind === "paths" ? payload.paths : payload.kind === "files" ? payload.paths.filter((p): p is string => !!p) : [];
+						const mds = paths.filter((p) => /\.md$/i.test(p));
+						if (mds.length) o.onMd?.(mds, at.x, at.y);
+						else o.toast("md ファイルだけダッシュボードに置ける");
+						return;
+					}
 					await toTerm(o, payload);
 				} catch (err) {
 					console.error("ドロップを受け取れなかった", err);

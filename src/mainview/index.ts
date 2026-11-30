@@ -11,7 +11,7 @@ import { nextMode } from "./mode-cycle";
 import { PeopleTab } from "./people-tab";
 import { PEOPLE_LABEL, PEOPLE_TAB } from "./people-view";
 import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
-import { autoRowHeightFolded, clearHeight, collapseTo1, contentBottom, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
+import { CARD_IDS, addCardAt, pickDrop, type Drop, autoRowHeightFolded, clearHeight, isMdId, mdId, mdPathOf, parseMdCards, removeCard, collapseTo1, contentBottom, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
 import { assignLanes, deltaMinutes, dragRange, fmtHm, minutesFromPointer, moveRange, optionsWith, pctOfDay, rangeLabel, resizeEnd, suggestBlocks, toMin as tbMin, validate as tbValidate, type TimeBlock } from "../shared/timeblock";
@@ -190,10 +190,12 @@ function byDue(a: Item, b: Item) {
 
 /** カードの並び（行 × 最大 2 列のグリッド。localStorage の boardLayout。つかんで動かすのは board-dnd.ts） */
 const NARROW_PX = 900;
-let boardLayout = parseLayout(load("boardLayout"));
+let boardMd: string[] = parseMdCards(load("boardLayout")); // ドロップで開いている md のカード（絶対パス）
+const layoutIds = (): string[] => [...CARD_IDS, ...boardMd.map(mdId)];
+let boardLayout = parseLayout(load("boardLayout"), layoutIds());
 let boardRatios: Ratios = parseRatios(load("boardLayout"), boardLayout);
 let boardHeights: Heights = parseHeights(load("boardLayout"), boardLayout);
-const saveBoard = () => store("boardLayout", serializeLayout(boardLayout, boardRatios, boardHeights));
+const saveBoard = () => store("boardLayout", serializeLayout(boardLayout, boardRatios, boardHeights, boardMd));
 let boardNarrow = false;
 let boardDragging = false;
 let boardRenderPending = false;
@@ -357,6 +359,83 @@ function syncAutoHeights() {
 	}
 }
 
+// ───────── md ファイルのカード（ドロップで追加。読み取り専用。表示は既存の md()、リンクは既存の流儀） ─────────
+
+type MdEntry = { missing: boolean; body: string; fm: Record<string, string>; mtime: number };
+const mdCache = new Map<string, MdEntry>();
+const mdLoading = new Set<string>();
+async function mdLoad(path: string) {
+	if (mdLoading.has(path)) return;
+	mdLoading.add(path);
+	try {
+		const d = await api.readDoc({ path });
+		const next: MdEntry = d ? { missing: false, body: d.body, fm: d.fm, mtime: d.mtime } : { missing: true, body: "", fm: {}, mtime: 0 };
+		const prev = mdCache.get(path);
+		mdCache.set(path, next);
+		if (!prev || prev.mtime !== next.mtime || prev.missing !== next.missing) renderBoard();
+	} catch {
+		if (!mdCache.has(path)) mdCache.set(path, { missing: true, body: "", fm: {}, mtime: 0 });
+	} finally {
+		mdLoading.delete(path);
+	}
+}
+// ファイルが更新されたら追従する（30 秒ごと・前面に戻ったとき）
+const mdRefresh = () => boardMd.forEach((p) => void mdLoad(p));
+setInterval(() => !boardDragging && mdRefresh(), 30_000);
+window.addEventListener("focus", mdRefresh);
+
+function mdCardHtml(path: string): string {
+	const id = mdId(path);
+	const c = mdCache.get(path);
+	if (!c) void mdLoad(path);
+	const name = path.split("/").pop()!.replace(/\.md$/i, "");
+	const fmKeys = c ? Object.entries(c.fm).filter(([, v]) => v !== "") : [];
+	const body = !c
+		? '<p class="none">読み込み中…</p>'
+		: c.missing
+			? `<p class="none">見つからない（${esc(path)}）。右上の × で閉じられる</p>`
+			: `${fmKeys.length ? `<details class="mdfm"><summary>frontmatter</summary><pre>${esc(fmKeys.map(([k, v]) => `${k}: ${v}`).join("\n"))}</pre></details>` : ""}<div class="md">${md(c.body)}</div>`;
+	return `<section class="lowcard mdcard ${foldCls(id)}" data-key="${esc(id)}"><h2 data-fold="${esc(id)}" title="${esc(path)}">${esc(name)}<button class="link" type="button" data-mdopen="${esc(path)}">タブで開く</button><button class="link" type="button" data-mdclose="${esc(path)}" title="閉じる">×</button></h2><div class="fold-body mdbody">${body}</div></section>`;
+}
+
+/** ダッシュボードに md が落とされた。ドロップ位置は既存の pickDrop（行の中ほど = 左右、縁・行間 = 新しい行）。同じファイルは 1 枚で、再ドロップは位置を変える */
+function dropMd(paths: string[], x: number, y: number) {
+	const boxes = [...boardEl.querySelectorAll<HTMLElement>(".brow")]
+		.map((r) => {
+			const b = r.getBoundingClientRect();
+			return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, n: [...r.children].filter((el) => el.matches("section[data-key]")).length };
+		})
+		.filter((b) => b.n > 0);
+	let to: Drop = boardNarrow ? { kind: "new", at: 9999 } : pickDrop(boxes, x, y);
+	for (const p of paths) {
+		if (!boardMd.includes(p)) boardMd.push(p);
+		boardLayout = addCardAt(boardLayout, mdId(p), to);
+		to = { kind: "new", at: (to.kind === "join" ? to.row + 1 : to.at) + 1 };
+	}
+	boardRatios = pruneRatios(boardRatios, boardLayout);
+	boardHeights = pruneHeights(boardHeights, boardLayout);
+	saveBoard();
+	renderBoard();
+	for (const p of paths) boardEl.querySelector(`section[data-key="${CSS.escape(mdId(p))}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+boardEl.addEventListener("click", (e) => {
+	const t = e.target as HTMLElement;
+	const close = t.closest<HTMLElement>("[data-mdclose]");
+	if (close) {
+		const p = close.dataset["mdclose"]!;
+		boardMd = boardMd.filter((x) => x !== p);
+		boardLayout = removeCard(boardLayout, mdId(p));
+		mdCache.delete(p);
+		boardRatios = pruneRatios(boardRatios, boardLayout);
+		boardHeights = pruneHeights(boardHeights, boardLayout);
+		saveBoard();
+		renderBoard();
+		return;
+	}
+	const open = t.closest<HTMLElement>("[data-mdopen]");
+	if (open) void openDoc(open.dataset["mdopen"]!);
+});
+
 function renderBoard() {
 	if (!state) return;
 	const s = state;
@@ -376,6 +455,7 @@ function renderBoard() {
 	boardRenderPending = false;
 	const low = lowerHtml(s);
 	const cards: Record<string, string> = { selfmgr: selfHtml(s), gantt: ganttHtml(s), brief: low.brief, runs: runsHtml(s), running: low.running, agents: agentsHtml(s) };
+	for (const p of boardMd) cards[mdId(p)] = mdCardHtml(p);
 	boardNarrow = boardEl.clientWidth > 0 && boardEl.clientWidth < NARROW_PX;
 	const rows = boardNarrow ? collapseTo1(boardLayout) : boardLayout;
 	boardEl.innerHTML = `<div class="bcols">${rows.map((r) => {
@@ -2768,6 +2848,8 @@ function toast(text: string, action?: () => void, opts: { label?: string; sticky
 initDrop({
 	api,
 	dock: document.querySelector<HTMLElement>(".dock")!,
+	board: boardEl,
+	onMd: dropMd,
 	paste,
 	toast: (text) => toast(text),
 });

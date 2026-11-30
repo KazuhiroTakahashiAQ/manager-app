@@ -180,6 +180,15 @@ export class FileTab {
 		this.menu = el.querySelector(".ft-menu")!;
 		el.addEventListener("click", (e) => this.onClick(e));
 		el.addEventListener("contextmenu", (e) => this.onContext(e));
+		// 行をダッシュボード・ターミナルへドラッグできるように、絶対パスと file:// を渡す（md はダッシュボードでカードになる）
+		el.addEventListener("dragstart", (e) => {
+			const row = (e.target as HTMLElement).closest<HTMLElement>(".ft-row[data-i]");
+			const ent = row ? this.view[Number(row.dataset.i)] : undefined;
+			if (!ent || !e.dataTransfer) return;
+			e.dataTransfer.setData("text/plain", ent.path);
+			e.dataTransfer.setData("text/uri-list", `file://${ent.path.split("/").map(encodeURIComponent).join("/")}`);
+			e.dataTransfer.effectAllowed = "copy";
+		});
 		el.addEventListener("keydown", (e) => this.onKey(e));
 		this.input.addEventListener("keydown", (e) => {
 			e.stopPropagation();
@@ -695,7 +704,7 @@ export class FileTab {
 			? shown
 					.map(
 						(e, i) =>
-							`<div class="ft-row" role="option" data-i="${i}" aria-selected="${e.name === s.sel}">` +
+							`<div class="ft-row" role="option" draggable="true" data-i="${i}" aria-selected="${e.name === s.sel}">` +
 							`<span class="ft-c ft-name">${iconHtml(e.name, e.dir)}<span>${esc(e.name)}</span></span>` +
 							`<span class="ft-c ft-mtime">${formatDate(e.mtime)}</span>` +
 							`<span class="ft-c ft-mtime">${e.birth === null ? "—" : formatDate(e.birth)}</span>` +

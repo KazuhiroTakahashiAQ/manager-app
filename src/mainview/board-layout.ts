@@ -54,11 +54,11 @@ export function parseLayout(raw: string | null | undefined, ids: readonly string
 	return out;
 }
 
-export const serializeLayout = (layout: Layout, ratios: Ratios = {}, heights: Heights = {}): string => {
+export const serializeLayout = (layout: Layout, ratios: Ratios = {}, heights: Heights = {}, md: readonly string[] = []): string => {
 	const rows = normalize(layout);
 	const pr = pruneRatios(ratios, rows);
 	const ph = pruneHeights(heights, rows);
-	return JSON.stringify({ v: 2, rows, ...(Object.keys(pr).length ? { ratios: pr } : {}), ...(Object.keys(ph).length ? { heights: ph } : {}) });
+	return JSON.stringify({ v: 2, rows, ...(Object.keys(pr).length ? { ratios: pr } : {}), ...(Object.keys(ph).length ? { heights: ph } : {}), ...(md.length ? { md } : {}) });
 };
 
 /** 置き先。new: 行 at の位置に 1 枚だけの新しい行を作る / join: 行 row（1 枚だけの行）の左か右に入る */
@@ -218,3 +218,33 @@ export function clearHeight(heights: Heights, key: string): Heights {
 	const { [key]: _drop, ...rest } = heights;
 	return rest;
 }
+
+// ───────── md ファイルのカード（ドロップで追加。読み取り専用） ─────────
+// カード ID は `md:<絶対パス>`。開いている md の一覧は保存値の md（パスの配列）に持ち、並びは rows に同じ ID で入る。
+
+export const MD_PREFIX = "md:";
+export const mdId = (path: string): string => `${MD_PREFIX}${path}`;
+export const isMdId = (id: string): boolean => id.startsWith(MD_PREFIX);
+export const mdPathOf = (id: string): string => id.slice(MD_PREFIX.length);
+/** ドロップを受ける md か（絶対パス・.md） */
+export const isMdPath = (p: string): boolean => p.startsWith("/") && /\.md$/i.test(p);
+
+/** 保存値 → 開いている md のパス（重複・不正は捨てる） */
+export function parseMdCards(raw: string | null | undefined): string[] {
+	try {
+		const v = raw ? (JSON.parse(raw) as { md?: unknown }) : null;
+		const m = v && typeof v === "object" && !Array.isArray(v) ? v.md : null;
+		return Array.isArray(m) ? [...new Set(m.filter((x): x is string => typeof x === "string" && isMdPath(x)))] : [];
+	} catch {
+		return [];
+	}
+}
+
+/** カードを置き先へ。無ければ末尾に足してから動かす。すでにあれば動かすだけ（再ドロップは位置を変えて前に出す） */
+export function addCardAt(layout: Layout, id: string, to: Drop): Layout {
+	const has = layout.some((r) => r.includes(id));
+	return moveCard(has ? layout : [...layout.map((r) => [...r]), [id]], id, to);
+}
+
+/** カードを消す（空になった行も消える） */
+export const removeCard = (layout: Layout, id: string): Layout => normalize(layout.map((r) => r.filter((x) => x !== id)));
