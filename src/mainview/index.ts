@@ -1332,7 +1332,7 @@ function timelineHtml(s: VaultState): string {
 	const tbN = tbLanes.length ? Math.max(...tbLanes) + 1 : 1;
 	const tbHtml = `<div class="rns tb${isToday ? " tbw" : ""}" data-tbw="${isToday ? 1 : 0}" style="${colStyle("tb")}">${tbItems
 		.map((it, i) => {
-			const pos = `top:${hy(y(it.a))};height:${hlen(y(it.b) - y(it.a), 2, 4)};left:${(tbLanes[i]! / tbN) * 100}%;width:${100 / tbN}%`;
+			const pos = `top:${hy(y(it.a))};height:${hlen(y(it.b) - y(it.a), 2, 4)};left:calc((100% - var(--gap)) * ${tbLanes[i]! / tbN});width:calc((100% - var(--gap)) / ${tbN})`; // 右端に新規作成用の余白（--gap）を空ける
 			if (it.kind === "s")
 				return `<div class="tbs" style="${pos}" data-tbsug="${esc(JSON.stringify(it.sug))}" data-pop="${esc(`${it.sug!.start}-${it.sug!.end} ${it.sug!.title}\nカレンダーからの提案。クリックでタイムブロックにする（DailyNote の Goal に書く）`)}"><span class="tt">${esc(it.sug!.title)}</span></div>`;
 			const b = it.blk!;

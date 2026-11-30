@@ -1179,6 +1179,7 @@ button.gtw:hover {
 /* タイムブロック（DailyNote の Goal 配下の行）。実線 = 確定、点線 = カレンダーからの提案 */
 .rns.tb {
 	--h: oklch(0.74 0.12 190);
+	--gap: min(16px, 20%); /* ブロックの右端に空ける余白。ここの mousedown で同じ時間帯にも新規作成できる */
 	padding: 0 3px;
 	box-sizing: border-box;
 }
