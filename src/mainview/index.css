@@ -3808,3 +3808,23 @@ body.dnd-active .dock {
 .sug-legend .link {
 	margin-left: 8px;
 }
+
+/* md カードの編集モード */
+.mdta {
+	width: 100%;
+	min-height: 240px;
+	box-sizing: border-box;
+	resize: vertical;
+	font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+	color: var(--ink);
+	background: var(--paper);
+	border: 1px solid var(--rule);
+	border-radius: 4px;
+	padding: 6px 8px;
+}
+.mdedit-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 6px;
+}

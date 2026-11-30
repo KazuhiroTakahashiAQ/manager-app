@@ -23,6 +23,7 @@ import { defaultHubDeps, ensureHub, hubState } from "./sheethub";
 import { projectDir, readWorkers } from "./workers";
 import { editTimeBlock, readTimeBlocks } from "./dailynote";
 import { noteHeadings } from "./notes";
+import { readMdRaw, saveMd } from "./mdsave";
 
 const MANAGER_DIR = resolve(
 	process.env["MANAGER_DIR"] ?? join(homedir(), "Documents", "Obsidian Vault", "Manager"),
@@ -82,6 +83,8 @@ const rpc = BrowserView.defineRPC<ManagerRPC>({
 			terms: () => hub.list(),
 			workers: () => readWorkers(MANAGER_DIR, hub.sessions()),
 			dayView: ({ date }) => vault.dayView(date),
+			readMdRaw: ({ path }) => readMdRaw(resolve(MANAGER_DIR, ".."), path),
+			saveMd: ({ path, text, mtime }) => saveMd(resolve(MANAGER_DIR, ".."), path, text, mtime),
 			noteHeadings: ({ name }) => noteHeadings(resolve(MANAGER_DIR, ".."), name),
 			timeblocks: ({ date }) => readTimeBlocks(MANAGER_DIR, date),
 			timeblockEdit: (req) => editTimeBlock(MANAGER_DIR, req, localDate()),

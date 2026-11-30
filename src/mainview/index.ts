@@ -34,6 +34,7 @@ import { colorTerms, indentPx, termForTask } from "./wbs-tab";
 import { assignSlots, fixedColor, slotColor } from "./tab-color";
 import { VTABS_DEFAULT, WAIT_LABEL, clampVtabsW, parseVtabsW, tipPosition, vtabsWFromPointer } from "./vtabs";
 import { MIN_SIZE, clampRatio, gridFlex, ratioFromPointer } from "./layout";
+import { isEditableMd } from "../shared/mdedit";
 import { absDocPath, docLabel, dynamicDocTabs, isMdTabPath } from "./doc-tabs";
 import { SHEET_LABEL, SHEET_TAB, type SheetState, sheetHtml, sheetZoomMessage, sheetZoomStep, shouldRefreshSheet } from "./sheet-tab";
 import { RELOAD_KEY, decodeReloadState, encodeReloadState, pickTerm } from "./reload-state";
@@ -383,9 +384,40 @@ async function mdLoad(path: string) {
 	}
 }
 // ファイルが更新されたら追従する（30 秒ごと・前面に戻ったとき）
-const mdRefresh = () => boardMd.forEach((p) => void mdLoad(p));
+const mdRefresh = () => boardMd.forEach((p) => !mdEdit.has(p) && void mdLoad(p));
 setInterval(() => !boardDragging && mdRefresh(), 30_000);
 window.addEventListener("focus", mdRefresh);
+
+/** md カードの編集中の状態（編集モードのときだけある）。text は textarea の中身、mtime は読み込み時のディスクの更新時刻 */
+const mdEdit = new Map<string, { text: string; mtime: number; orig: string }>();
+let mdFocus = false; // textarea にフォーカスがある間は盤面を描き直さない
+const mdVaultRoot = () => (state ? state.managerDir.replace(/\/[^/]+$/, "") : "");
+async function mdStartEdit(path: string) {
+	const r = await api.readMdRaw({ path });
+	if (!r.ok) return toast(`編集できない: ${r.error ?? path}`);
+	mdEdit.set(path, { text: r.text, mtime: r.mtime, orig: r.text });
+	renderBoard();
+	boardEl.querySelector<HTMLTextAreaElement>(`textarea[data-mdta="${CSS.escape(path)}"]`)?.focus();
+}
+async function mdSave(path: string) {
+	const e = mdEdit.get(path);
+	if (!e) return;
+	const r = await api.saveMd({ path, text: e.text, mtime: e.mtime });
+	if (r.ok) {
+		mdEdit.delete(path);
+		mdCache.delete(path);
+		mdFocus = false;
+		toast("保存した");
+		renderBoard();
+	} else toast(r.conflict ? `保存しなかった: ${r.error}。「取消」で閉じて読み直してください` : `保存できなかった: ${r.error ?? ""}`);
+}
+function mdCancel(path: string) {
+	const e = mdEdit.get(path);
+	if (e && e.text !== e.orig && !confirm("編集中の内容を捨てますか？")) return;
+	mdEdit.delete(path);
+	mdFocus = false;
+	renderBoard();
+}
 
 function mdCardHtml(path: string): string {
 	const id = mdId(path);
@@ -393,12 +425,15 @@ function mdCardHtml(path: string): string {
 	if (!c) void mdLoad(path);
 	const name = path.split("/").pop()!.replace(/\.md$/i, "");
 	const fmKeys = c ? Object.entries(c.fm).filter(([, v]) => v !== "") : [];
-	const body = !c
+	const ed = mdEdit.get(path);
+	const body = ed
+		? `<textarea class="mdta" data-mdta="${esc(path)}" spellcheck="false">${esc(ed.text)}</textarea><div class="mdedit-bar"><button class="b p" type="button" data-mdsave="${esc(path)}">保存（⌘S）</button><button class="b" type="button" data-mdcancel="${esc(path)}">取消</button><span class="hint">保存前にディスクが変わっていないか確認する。変わっていれば上書きしない</span></div>`
+		: !c
 		? '<p class="none">読み込み中…</p>'
 		: c.missing
 			? `<p class="none">見つからない（${esc(path)}）。右上の × で閉じられる</p>`
 			: `${fmKeys.length ? `<details class="mdfm"><summary>frontmatter</summary><pre>${esc(fmKeys.map(([k, v]) => `${k}: ${v}`).join("\n"))}</pre></details>` : ""}<div class="md">${md(c.body)}</div>`;
-	return `<section class="lowcard mdcard ${foldCls(id)}" data-key="${esc(id)}"><h2 data-fold="${esc(id)}" title="${esc(path)}">${esc(name)}<button class="link" type="button" data-mdopen="${esc(path)}">タブで開く</button><button class="link" type="button" data-mdclose="${esc(path)}" title="閉じる">×</button></h2><div class="fold-body mdbody">${body}</div></section>`;
+	return `<section class="lowcard mdcard ${foldCls(id)}" data-key="${esc(id)}"><h2 data-fold="${esc(id)}" title="${esc(path)}">${esc(name)}${isEditableMd(mdVaultRoot(), path) && !ed ? `<button class="link" type="button" data-mdedit="${esc(path)}" title="編集モード（保存は ⌘S）">編集</button>` : ""}<button class="link" type="button" data-mdopen="${esc(path)}">タブで開く</button><button class="link" type="button" data-mdclose="${esc(path)}" title="閉じる">×</button></h2><div class="fold-body mdbody">${body}</div></section>`;
 }
 
 /** ダッシュボードに md が落とされた。ドロップ位置は既存の pickDrop（行の中ほど = 左右、縁・行間 = 新しい行）。同じファイルは 1 枚で、再ドロップは位置を変える */
@@ -437,6 +472,40 @@ boardEl.addEventListener("click", (e) => {
 	}
 	const open = t.closest<HTMLElement>("[data-mdopen]");
 	if (open) void openDoc(open.dataset["mdopen"]!);
+	const ed = t.closest<HTMLElement>("[data-mdedit]");
+	if (ed) void mdStartEdit(ed.dataset["mdedit"]!);
+	const sv = t.closest<HTMLElement>("[data-mdsave]");
+	if (sv) void mdSave(sv.dataset["mdsave"]!);
+	const cn = t.closest<HTMLElement>("[data-mdcancel]");
+	if (cn) mdCancel(cn.dataset["mdcancel"]!);
+});
+
+boardEl.addEventListener("input", (e) => {
+	const ta = e.target as HTMLTextAreaElement;
+	const p = ta.dataset?.["mdta"];
+	const st = p ? mdEdit.get(p) : undefined;
+	if (st) st.text = ta.value;
+});
+boardEl.addEventListener("focusin", (e) => {
+	if ((e.target as HTMLElement).dataset?.["mdta"]) mdFocus = true;
+});
+boardEl.addEventListener("focusout", (e) => {
+	if (!(e.target as HTMLElement).dataset?.["mdta"]) return;
+	mdFocus = false;
+	if (boardRenderPending) renderBoard();
+});
+boardEl.addEventListener("keydown", (e) => {
+	const ta = e.target as HTMLTextAreaElement;
+	const p = ta.dataset?.["mdta"];
+	if (!p) return;
+	if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+		e.preventDefault();
+		e.stopPropagation();
+		void mdSave(p);
+	} else if (e.key === "Escape") {
+		e.stopPropagation();
+		mdCancel(p);
+	}
 });
 
 function renderBoard() {
@@ -451,7 +520,7 @@ function renderBoard() {
 	if (s.inboxCount) facts.push(`inbox ${s.inboxCount}`);
 	factsEl.textContent = facts.join("　");
 
-	if (boardDragging) {
+	if (boardDragging || mdFocus) {
 		boardRenderPending = true;
 		return;
 	}

@@ -225,6 +225,9 @@ export type ManagerRPC = {
 				response: { ok: boolean; reason?: string; blocks: TimeBlock[]; notice?: string };
 			};
 			/** [[ノート#見出し]] の候補用。ノート名（| と # 以降は無視）を Obsidian の規則で vault から探し、見出しを返す。読み取りのみ */
+			/** md カードの編集: 生の本文と更新時刻（vault 内の .md だけ）／保存（読み込み時の更新時刻と違えば上書きせず conflict） */
+			readMdRaw: { params: { path: string }; response: { ok: boolean; text: string; mtime: number; error?: string } };
+			saveMd: { params: { path: string; text: string; mtime: number }; response: { ok: boolean; mtime?: number; conflict?: boolean; error?: string } };
 			noteHeadings: { params: { name: string }; response: { found: boolean; path: string; headings: string[] } };
 			dayView: { params: { date: string }; response: { plan: DayPlan; activities: ActivitySpan[]; activityDates: string[] } };
 			/** ソース id（ターミナル id か "worker:<id>"）ごとのリンク */
