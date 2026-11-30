@@ -18,7 +18,7 @@ import { DEFAULT_HOUR_PX, fitHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VI
 import { activityJump, eventJump, jumpLabel, workerJump, type Jump } from "./timeline-jump";
 import { placePopup, splitPop } from "./timeline-pop";
 import { canNext, canPrev, earliestDay, hasPlanRange, isLiveDay, shiftDay } from "./timeline-day";
-import { buildRunBars, fmtDur, popRows, parseVis, RUN_CATS, runColor, serializeVis, visibleBars, type RunCat, type RunsVis } from "./timeline-runs";
+import { buildRunBars, fmtDur, popRows, parseVis, RUN_CATS, runColor, serializeVis, visibleAgents, visibleBars, type RunCat, type RunsVis } from "./timeline-runs";
 import { IDEAS_LABEL, IDEAS_TAB } from "./ideas-view";
 import { IdeasTab } from "./ideas-tab";
 import { childLabel, clampNameW, NAME_W_KEY, parseNameW } from "./wbs-name";
@@ -901,7 +901,8 @@ boardEl.addEventListener("change", (e) => {
 	const k = el.dataset["runsvis"];
 	if (!k) return;
 	if (k === "all") runsVis = { ...runsVis, show: el.checked };
-	else runsVis = { ...runsVis, hidden: el.checked ? runsVis.hidden.filter((x) => x !== k) : [...new Set([...runsVis.hidden, k as RunCat])] };
+	else if (k === "agents") runsVis = { ...runsVis, agents: el.checked };
+	else runsVis = { ...runsVis, hidden: el.checked ? runsVis.hidden.filter((x) => x !== k) : [...new Set([...runsVis.hidden, k as RunsVis["hidden"][number]])] };
 	store("timelineRuns", serializeVis(runsVis));
 	renderBoard();
 });
@@ -1054,6 +1055,7 @@ function timelineHtml(s: VaultState): string {
 	// 実行状況（活動の区間と worker の稼働）。今日の分だけ
 	const allBars = buildRunBars(acts, workers, new Date(`${viewDate}T00:00`), Date.now(), ACT_LABEL, isToday);
 	const bars = visibleBars(allBars, runsVis);
+	const agents = visibleAgents(allBars, runsVis);
 	// 0:00〜24:00 をすべて描き、基本の 6:00〜21:00 以外はカード内スクロールで見る（範囲は広げない）
 	const startH = 0;
 	const endH = 24;
@@ -1072,26 +1074,34 @@ function timelineHtml(s: VaultState): string {
 	const nowMin = now.getHours() * 60 + now.getMinutes();
 	const showNow = isToday && nowMin >= startH * 60 && nowMin <= endH * 60;
 	const y = (min: number) => (min - startH * 60) / 60; // 開始時刻からの時間数
-	const barLanes = bars.length ? Math.max(...bars.map((b) => b.lane)) + 1 : 1;
-	const runsHtmlBars = bars.length
-		? `<div class="rns">${bars
-				.map(
-					(b) =>
-						`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${hy(y(b.a))};height:${hlen(y(b.b) - y(b.a), 2, 14)};left:${(b.lane / barLanes) * 100}%;width:${100 / barLanes}%" ${jumpAttrs(b.cat === "worker" ? workerJump(b.termId, (id) => terms.some((t) => t.id === id)) : activityJump(b, viewDate, (n) => s.tasks.some((t) => t.name === n)), b.title)}${prowsAttr(b, viewDate, s)}>${esc(b.text)}</div>`,
-				)
-				.join("")}</div>`
-		: "";
-	const runsLegend = allBars.length
-		? `<div class="legend runs-legend"><label><input type="checkbox" data-runsvis="all"${runsVis.show ? " checked" : ""}> 活動記録を表示</label>${RUN_CATS.filter((k) => allBars.some((b) => b.cat === k.key))
-				.map((k) => `<label style="--h:${runColor(k.key)}"><input type="checkbox" data-runsvis="${k.key}"${runsVis.hidden.includes(k.key) ? "" : " checked"}${runsVis.show ? "" : " disabled"}><i></i>${k.label}</label>`)
-				.join("")}</div>`
+	const lane = (list: typeof bars, cls: string) => {
+		if (!list.length) return "";
+		const n = Math.max(...list.map((b) => b.lane)) + 1;
+		return `<div class="rns ${cls}">${list
+			.map(
+				(b) =>
+					`<div class="rn${b.live ? " live" : ""}" style="--h:${runColor(b.cat)};top:${hy(y(b.a))};height:${hlen(y(b.b) - y(b.a), 2, 14)};left:${(b.lane / n) * 100}%;width:${100 / n}%" ${jumpAttrs(b.cat === "worker" ? workerJump(b.termId, (id) => terms.some((t) => t.id === id)) : activityJump(b, viewDate, (nm) => s.tasks.some((t) => t.name === nm)), b.title)}${prowsAttr(b, viewDate, s)}>${esc(b.text)}</div>`,
+			)
+			.join("")}</div>`;
+	};
+	const runsHtmlBars = lane(bars, "act") + lane(agents, "ag");
+	const hasWorker = allBars.some((b) => b.cat === "worker");
+	const hasAct = allBars.some((b) => b.cat !== "worker");
+	const runsLegend = hasAct || hasWorker
+		? `<div class="legend runs-legend">${
+				hasAct
+					? `<label><input type="checkbox" data-runsvis="all"${runsVis.show ? " checked" : ""}> 活動記録を表示</label>${RUN_CATS.filter((k) => k.key !== "worker" && allBars.some((b) => b.cat === k.key))
+							.map((k) => `<label style="--h:${runColor(k.key)}"><input type="checkbox" data-runsvis="${k.key}"${runsVis.hidden.includes(k.key as RunsVis["hidden"][number]) ? "" : " checked"}${runsVis.show ? "" : " disabled"}><i></i>${k.label}</label>`)
+							.join("")}`
+					: ""
+			}${hasWorker ? `<label style="--h:${runColor("worker")}"><input type="checkbox" data-runsvis="agents"${runsVis.agents ? " checked" : ""}><i></i>エージェント稼働を表示</label>` : ""}</div>`
 		: "";
 	return `<div class="timeline">
 		${nav}${pastNote}
-		<div class="tlcols"><span class="c1">カレンダー（予定）</span>${bars.length ? '<span class="c2">活動記録</span>' : ""}</div>
+		<div class="tlcols"><span class="c1">カレンダー（予定）</span>${bars.length ? '<span class="c2">活動記録</span>' : ""}${agents.length ? '<span class="c3">エージェント稼働</span>' : ""}</div>
 		${plan.allDay.length ? `<div class="allday">${plan.allDay.map((a) => `<span>${esc(a)}</span>`).join("")}</div>` : ""}
 		<div class="tlwrap"><div class="tlw" data-hours="${VIEW_HOURS}" style="height:${hy(VIEW_HOURS)}">
-		<div class="tl${bars.length ? " has-runs" : ""}" data-start="${startH}" data-end="${endH}" data-today="${isToday ? 1 : 0}" style="height:${hy(endH - startH)}">
+		<div class="tl${bars.length ? " has-act" : ""}${agents.length ? " has-ag" : ""}" data-start="${startH}" data-end="${endH}" data-today="${isToday ? 1 : 0}" style="height:${hy(endH - startH)}">
 			${hours.map((h) => `<div class="hr" style="top:${hy(h - startH)}"><span>${h}:00</span></div>`).join("")}
 			<div class="evs">
 				${placed

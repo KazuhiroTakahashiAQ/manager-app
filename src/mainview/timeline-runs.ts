@@ -115,7 +115,7 @@ export function buildRunBars(acts: readonly Act[], workers: readonly Wk[], day: 
 		if (!w.startedAt || w.startedAt >= dayEnd || end < day.getTime()) continue;
 		const a = Math.max(0, minOfDay(w.startedAt, day));
 		const b = Math.min(24 * 60, Math.max(minOfDay(end, day), a + MIN_LEN));
-		out.push({ id: `wk${w.id}`, cat: "worker", a, b, text: `${w.type} ${w.description}`.trim(), title: `worker ${w.type}\n${w.description}`, task: "", summary: "", app: "", termId: w.termId ?? "", items: [], live: isToday && !w.endedAt && w.state === "running" });
+		out.push({ id: `wk${w.id}`, cat: "worker", a, b, text: `${w.type} ${fmtDur(b - a)}`, title: `${w.type}（${fmtDur(b - a)}）${w.description ? `\n${w.description}` : ""}`, task: "", summary: "", app: "", termId: w.termId ?? "", items: [], live: isToday && !w.endedAt && w.state === "running" });
 	}
 	out.sort((x, y) => x.a - y.a || y.b - x.b);
 	const lanes: number[] = [];
@@ -127,26 +127,27 @@ export function buildRunBars(acts: readonly Act[], workers: readonly Wk[], day: 
 	});
 }
 
-/** 表示の設定。show は実行状況全体、hidden は隠すカテゴリ。既定は全部表示 */
-export type RunsVis = { show: boolean; hidden: RunCat[] };
-export const defaultVis = (): RunsVis => ({ show: true, hidden: [] });
+/**
+ * 表示の設定。show は「活動記録」（人の活動: task / related / off / idle）の表示、hidden はそのうち隠すカテゴリ、
+ * agents は「エージェント稼働」（worker。人の活動ではない）の表示。既定は活動記録が全部表示、エージェント稼働は非表示。
+ */
+export type RunsVis = { show: boolean; hidden: Exclude<RunCat, "worker">[]; agents: boolean };
+export const defaultVis = (): RunsVis => ({ show: true, hidden: [], agents: false });
 
+/** 保存値 → 設定。壊れた値は既定。agents が無い旧い値は非表示にする（旧 hidden に worker があれば捨てる） */
 export function parseVis(raw: string | null | undefined): RunsVis {
 	try {
-		const v = raw ? (JSON.parse(raw) as { show?: unknown; hidden?: unknown }) : null;
+		const v = raw ? (JSON.parse(raw) as { show?: unknown; hidden?: unknown; agents?: unknown }) : null;
 		if (!v || typeof v !== "object" || Array.isArray(v) || typeof v.show !== "boolean" || !Array.isArray(v.hidden)) return defaultVis();
-		const keys = new Set<string>(RUN_CATS.map((c) => c.key));
-		return { show: v.show, hidden: [...new Set(v.hidden.filter((k): k is RunCat => typeof k === "string" && keys.has(k)))] };
+		const keys = new Set<string>(RUN_CATS.filter((c) => c.key !== "worker").map((c) => c.key));
+		return { show: v.show, hidden: [...new Set(v.hidden.filter((k): k is Exclude<RunCat, "worker"> => typeof k === "string" && keys.has(k)))], agents: v.agents === true };
 	} catch {
 		return defaultVis();
 	}
 }
-export const serializeVis = (v: RunsVis): string => JSON.stringify({ show: v.show, hidden: v.hidden });
+export const serializeVis = (v: RunsVis): string => JSON.stringify({ show: v.show, hidden: v.hidden, agents: v.agents });
 
-/** 表示するバー。重なりの lane は隠したものを除いて詰め直す */
-export function visibleBars(bars: readonly RunBar[], vis: RunsVis): RunBar[] {
-	if (!vis.show) return [];
-	const shown = bars.filter((b) => !vis.hidden.includes(b.cat));
+function relane(shown: readonly RunBar[]): RunBar[] {
 	const lanes: number[] = [];
 	return shown.map((e) => {
 		let lane = lanes.findIndex((end) => end <= e.a);
@@ -154,4 +155,15 @@ export function visibleBars(bars: readonly RunBar[], vis: RunsVis): RunBar[] {
 		lanes[lane] = e.b;
 		return { ...e, lane };
 	});
+}
+
+/** 「活動記録」列に出すバー（worker は含まない）。lane は隠したものを除いて詰め直す */
+export function visibleBars(bars: readonly RunBar[], vis: RunsVis): RunBar[] {
+	if (!vis.show) return [];
+	return relane(bars.filter((b) => b.cat !== "worker" && !(vis.hidden as RunCat[]).includes(b.cat)));
+}
+
+/** 「エージェント稼働」列に出すバー（worker だけ） */
+export function visibleAgents(bars: readonly RunBar[], vis: RunsVis): RunBar[] {
+	return vis.agents ? relane(bars.filter((b) => b.cat === "worker")) : [];
 }

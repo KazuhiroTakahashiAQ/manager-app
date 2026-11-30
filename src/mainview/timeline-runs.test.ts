@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildRunBars, defaultVis, parseVis, runColor, RUN_CATS, serializeVis, visibleBars } from "./timeline-runs";
+import { buildRunBars, defaultVis, parseVis, runColor, RUN_CATS, serializeVis, visibleAgents, visibleBars } from "./timeline-runs";
 
 const day = new Date(2026, 10, 27, 0, 0, 0);
 const at = (h: number, m = 0) => day.getTime() + (h * 60 + m) * 60000;
@@ -44,14 +44,23 @@ describe("表示の設定", () => {
 		for (const raw of [null, "", "{", "null", "[]", '{"show":1,"hidden":[]}', '{"show":true}']) expect(parseVis(raw)).toEqual(defaultVis());
 	});
 	test("往復できる。未知のカテゴリ・重複は捨てる", () => {
-		expect(parseVis(serializeVis({ show: false, hidden: ["off"] }))).toEqual({ show: false, hidden: ["off"] });
-		expect(parseVis('{"show":true,"hidden":["off","off","zzz",3]}')).toEqual({ show: true, hidden: ["off"] });
+		expect(parseVis(serializeVis({ show: false, hidden: ["off"], agents: true }))).toEqual({ show: false, hidden: ["off"], agents: true });
+		expect(parseVis('{"show":true,"hidden":["off","off","zzz",3]}')).toEqual({ show: true, hidden: ["off"], agents: false });
 	});
-	test("隠したカテゴリを除き lane を詰め直す。show=false なら空", () => {
-		const bars = buildRunBars([act("09:00", "10:00", "task"), act("09:30", "10:30", "off")], [], day, at(12), labels);
-		expect(bars.map((b) => b.lane)).toEqual([0, 1]);
-		expect(visibleBars(bars, { show: true, hidden: ["task"] }).map((b) => [b.cat, b.lane])).toEqual([["off", 0]]);
-		expect(visibleBars(bars, { show: false, hidden: [] })).toEqual([]);
+	test("旧い保存値（agents なし）は移行：エージェント稼働は非表示、hidden の worker は捨てる。show は活動記録の表示として引き継ぐ", () => {
+		expect(parseVis('{"show":false,"hidden":["worker","idle"]}')).toEqual({ show: false, hidden: ["idle"], agents: false });
+		expect(parseVis('{"show":true,"hidden":[]}')).toEqual({ show: true, hidden: [], agents: false });
+		expect(defaultVis().agents).toBe(false);
+	});
+	test("活動記録の列に worker は入らない。エージェント稼働は agents のときだけ、別に lane を詰める", () => {
+		const w = { id: "1", type: "system-engineer", description: "d", state: "done", startedAt: at(9), endedAt: at(10) };
+		const bars = buildRunBars([act("09:00", "10:00", "task"), act("09:30", "10:30", "off")], [w], day, at(12), labels);
+		expect(visibleBars(bars, defaultVis()).map((b) => b.cat)).toEqual(["task", "off"]);
+		expect(visibleAgents(bars, defaultVis())).toEqual([]);
+		const ag = visibleAgents(bars, { ...defaultVis(), agents: true });
+		expect(ag.map((b) => [b.cat, b.lane, b.text])).toEqual([["worker", 0, "system-engineer 1h"]]);
+		expect(visibleBars(bars, { show: true, hidden: ["task"], agents: true }).map((b) => [b.cat, b.lane])).toEqual([["off", 0]]);
+		expect(visibleBars(bars, { show: false, hidden: [], agents: true })).toEqual([]);
 	});
 });
 

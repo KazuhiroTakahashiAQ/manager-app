@@ -1167,12 +1167,22 @@ button.gtw:hover {
 	inset: 0 0 0 4px;
 }
 /* 実行状況（活動の区間・worker）は右側のレーンに。色は timeline-runs.ts の oklch（--h） */
-.tl.has-runs .evs {
+.tl.has-act .evs,
+.tl.has-ag .evs {
 	right: 38%;
+}
+.tl.has-act.has-ag .evs {
+	right: 60%;
 }
 .tl .rns {
 	position: absolute;
 	inset: 0 0 0 62%;
+}
+.tl.has-act.has-ag .rns.act {
+	inset: 0 30% 0 40%;
+}
+.tl.has-act.has-ag .rns.ag {
+	inset: 0 0 0 70%;
 }
 .rn {
 	position: absolute;
@@ -1292,6 +1302,10 @@ button.gtw:hover {
 }
 .tlcols .c2 {
 	flex: 0 0 38%;
+	padding-left: 6px;
+}
+.tlcols .c3 {
+	flex: 0 0 30%;
 	padding-left: 6px;
 }
 .tlpop {
