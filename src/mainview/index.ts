@@ -1468,15 +1468,6 @@ boardEl.addEventListener("change", (e) => {
 	sugSave();
 	renderBoard();
 });
-boardEl.addEventListener("contextmenu", (e) => {
-	const sug = (e.target as HTMLElement).closest<HTMLElement>(".tbw [data-tbsug]");
-	if (!sug || !state) return;
-	e.preventDefault();
-	sugPrefs = hideSug(sugPrefs, state.today, sugOf(sug));
-	sugSave();
-	renderBoard();
-});
-
 /** タイムラインの表示日。null は今日。保存しない（再読込で今日に戻る） */
 let tlDate: string | null = null;
 let tlPast: { date: string; plan: VaultState["plan"]; activities: ActivitySpan[] } | null = null;
