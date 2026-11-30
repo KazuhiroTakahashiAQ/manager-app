@@ -37,3 +37,34 @@ describe("表示範囲 6:00〜21:00", () => {
 		expect(scrollTopFor(-3, 30)).toBe(0);
 	});
 });
+
+import { anchoredScrollTop, gestureFactor, wheelFactor, zoomHourPx, ZOOM_MAX, ZOOM_MIN } from "./timeline-fit";
+
+describe("ピンチ拡縮", () => {
+	test("縮尺は 12〜160 に丸める（自動の 16〜64 より広い）。不正な倍率は現状維持", () => {
+		expect(zoomHourPx(36, 2)).toBe(72);
+		expect(zoomHourPx(100, 5)).toBe(ZOOM_MAX);
+		expect(zoomHourPx(20, 0.1)).toBe(ZOOM_MIN);
+		expect(zoomHourPx(36, NaN)).toBe(36);
+		expect(zoomHourPx(NaN, 2)).toBe(DEFAULT_HOUR_PX);
+	});
+	test("wheel: ピンチアウト（deltaY<0）で拡大、インで縮小。1 回の変化は 0.8〜1.25 倍", () => {
+		expect(wheelFactor(-5)).toBeGreaterThan(1);
+		expect(wheelFactor(5)).toBeLessThan(1);
+		expect(wheelFactor(-1000)).toBe(1.25);
+		expect(wheelFactor(1000)).toBe(0.8);
+		expect(wheelFactor(NaN)).toBe(1);
+	});
+	test("gesture: 累積 scale の前回比", () => {
+		expect(gestureFactor(1.5, 1.2)).toBeCloseTo(1.25);
+		expect(gestureFactor(0, 1)).toBe(1);
+	});
+	test("拡縮してもカーソル位置の時刻が動かない", () => {
+		// scrollTop 360px・縮尺 36px/時・カーソルは枠の上端から 90px → 12.5 時
+		const top = anchoredScrollTop(360, 90, 36, 72);
+		expect((top + 90) / 72).toBeCloseTo(12.5);
+		expect(anchoredScrollTop(0, 0, 36, 72)).toBe(0);
+		expect(anchoredScrollTop(10, 50, 36, 12)).toBeGreaterThanOrEqual(0);
+		expect(anchoredScrollTop(100, 10, 0, 36)).toBe(100);
+	});
+});

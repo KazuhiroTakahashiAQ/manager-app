@@ -32,3 +32,26 @@ export const scrollTopFor = (hours: number, hourPx: number): number => Math.max(
 /** scrollTop(px) → 時間数。縮尺が不正なら基本の先頭（6:00） */
 export const hoursFromScroll = (scrollTop: number, hourPx: number): number => (hourPx > 0 && Number.isFinite(scrollTop) ? scrollTop / hourPx : VIEW_FROM);
 
+
+// ───────── ピンチ拡縮（トラックパッド） ─────────
+export const ZOOM_MIN = 12;
+export const ZOOM_MAX = 160;
+
+/** 手動拡縮の縮尺。範囲外は丸める。不正値は現在のまま */
+export function zoomHourPx(current: number, factor: number): number {
+	if (!Number.isFinite(current) || current <= 0 || !Number.isFinite(factor) || factor <= 0) return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number.isFinite(current) && current > 0 ? current : DEFAULT_HOUR_PX));
+	return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, current * factor));
+}
+
+/** wheel（ctrlKey=ピンチ）の deltaY → 倍率。ピンチアウト（deltaY < 0）で拡大。1 イベントの変化は 0.8〜1.25 倍に抑える */
+export const wheelFactor = (deltaY: number): number => (Number.isFinite(deltaY) ? Math.max(0.8, Math.min(1.25, Math.exp(-deltaY * 0.01))) : 1);
+
+/** gesturechange の scale（ジェスチャ開始からの累積）→ 前回との比 */
+export const gestureFactor = (scale: number, prevScale: number): number => (scale > 0 && prevScale > 0 ? scale / prevScale : 1);
+
+/** 拡縮の中心（枠の上端からの cursorY px）の時刻が動かないスクロール位置 */
+export function anchoredScrollTop(scrollTop: number, cursorY: number, oldPx: number, newPx: number): number {
+	if (!(oldPx > 0) || !(newPx > 0)) return Math.max(0, scrollTop);
+	const hours = (scrollTop + cursorY) / oldPx;
+	return Math.max(0, hours * newPx - cursorY);
+}

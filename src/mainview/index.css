@@ -1137,6 +1137,7 @@ button.gtw:hover {
 }
 /* 0:00〜24:00 を描き、基本の 6:00〜21:00 をこの枠で見せる。範囲外は縦スクロール */
 .tlw {
+	height: var(--tlh, calc(var(--hpx) * 15)); /* 15 時間ぶん。ピンチ拡縮中は --tlh で枠の高さを保つ */
 	overflow-y: auto;
 	overflow-x: hidden;
 	overscroll-behavior: contain;

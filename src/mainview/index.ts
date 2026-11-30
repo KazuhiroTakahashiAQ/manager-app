@@ -14,7 +14,7 @@ import { AGENT_EFFORTS, AGENT_MODELS } from "../shared/agent-options";
 import { autoRowHeightFolded, clearHeight, collapseTo1, contentBottom, parseHeights, parseLayout, parseRatios, pruneHeights, pruneRatios, ratioOf, rowKey, serializeLayout, type Heights, type Ratios } from "./board-layout";
 import { handleHtml, heightHandleHtml, initBoardResize, rowTemplate } from "./board-resize";
 import { initBoardDnd } from "./board-dnd";
-import { DEFAULT_HOUR_PX, fitHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
+import { anchoredScrollTop, DEFAULT_HOUR_PX, fitHourPx, gestureFactor, wheelFactor, zoomHourPx, hlen, hoursFromScroll, hy, scrollTopFor, VIEW_FROM, VIEW_HOURS } from "./timeline-fit";
 import { activityJump, eventJump, jumpLabel, workerJump, type Jump } from "./timeline-jump";
 import { placePopup, splitPop } from "./timeline-pop";
 import { canNext, canPrev, earliestDay, hasPlanRange, isLiveDay, shiftDay } from "./timeline-day";
@@ -254,23 +254,77 @@ function contentHeight(sec: HTMLElement): number {
 }
 /** 高さが決まっている行（固定または自動で縮めた行）のタイムラインは、カードに収まる縮尺にする。下限を割ればカード内スクロール */
 const fitRO = new ResizeObserver(() => requestAnimationFrame(fitTimelines));
+/** ピンチで手動拡縮した縮尺（px/時）。null は自動。カードの高さが変わる（固定・自動の行で）まで保つ */
+let tlManualPx: number | null = null;
+let tlManualAvail = 0;
 function fitTimelines() {
 	for (const w of boardEl.querySelectorAll<HTMLElement>(".tlw")) {
 		const wrap = w.parentElement!;
 		const sec = w.closest<HTMLElement>("section");
 		const row = sec?.parentElement;
 		if (w.offsetHeight === 0) continue; // 折りたたまれている間は縮尺を触らない
-		if (!sec || !row?.matches(".bfix, .bauto")) wrap.style.removeProperty("--hpx");
-		else {
+		const sized = !!sec && !!row?.matches(".bfix, .bauto");
+		const avail = sec ? sec.clientHeight - (rawContentHeight(sec) - w.offsetHeight) : 0;
+		// カードの高さが変わったら手動の拡縮は破棄して、高さに収める自動に戻す
+		if (tlManualPx !== null && sized && Math.abs(sec!.clientHeight - tlManualAvail) > 2) tlManualPx = null;
+		if (tlManualPx !== null) {
+			// 手動: 縮尺は固定。枠の高さは（行の高さが決まっていれば空き高さ、そうでなければ既定の縮尺ぶん）で動かさず、中をスクロールする
+			wrap.style.setProperty("--hpx", `${tlManualPx}px`);
+			wrap.style.setProperty("--tlh", `${sized ? Math.max(avail, 60) : VIEW_HOURS * HOUR_PX}px`);
+		} else if (!sized) {
+			wrap.style.removeProperty("--hpx");
+			wrap.style.removeProperty("--tlh");
+		} else {
 			// 基本の表示範囲（15 時間）をカードの高さに収める
-			const avail = sec.clientHeight - (rawContentHeight(sec) - w.offsetHeight);
+			wrap.style.removeProperty("--tlh");
 			wrap.style.setProperty("--hpx", `${fitHourPx(avail, VIEW_HOURS).px}px`);
-			fitObserved.has(sec) || (fitObserved.add(sec), fitRO.observe(sec));
 		}
+		if (sized) fitObserved.has(sec!) || (fitObserved.add(sec!), fitRO.observe(sec!));
 		// スクロール位置は時刻で覚えていて、縮尺が変わっても・描き直しても同じ時刻を先頭に戻す
 		w.scrollTop = scrollTopFor(tlScrollH, hourPx(w));
 	}
 }
+/** ピンチ（wheel の ctrlKey / gesturechange）でタイムラインの 1 時間の間隔を拡縮する。カーソル位置の時刻は動かさない */
+function zoomTimeline(w: HTMLElement, factor: number, clientY: number) {
+	const wrap = w.parentElement!;
+	const old = hourPx(w);
+	const next = zoomHourPx(old, factor);
+	if (next === old) return;
+	const sec = w.closest<HTMLElement>("section");
+	if (tlManualPx === null) tlManualAvail = sec?.clientHeight ?? 0;
+	tlManualPx = next;
+	const top = anchoredScrollTop(w.scrollTop, clientY - w.getBoundingClientRect().top, old, next);
+	wrap.style.setProperty("--hpx", `${next}px`);
+	if (!wrap.style.getPropertyValue("--tlh")) wrap.style.setProperty("--tlh", `${w.offsetHeight}px`); // 拡縮で枠（カード）の高さを変えない
+	w.scrollTop = top;
+	tlScrollH = hoursFromScroll(w.scrollTop, next);
+}
+boardEl.addEventListener(
+	"wheel",
+	(e) => {
+		const w = (e.target as HTMLElement).closest<HTMLElement>(".tlw");
+		if (!w || !e.ctrlKey) return;
+		e.preventDefault(); // ページ全体のズームを止める
+		zoomTimeline(w, wheelFactor(e.deltaY), e.clientY);
+	},
+	{ passive: false },
+);
+// Safari 系のピンチ（gesturestart / gesturechange。scale は開始からの累積）
+let gestureScale = 1;
+const gestureTarget = (e: Event) => (e.target as HTMLElement).closest?.<HTMLElement>(".tlw") ?? null;
+boardEl.addEventListener("gesturestart", (e) => {
+	if (!gestureTarget(e)) return;
+	e.preventDefault();
+	gestureScale = 1;
+});
+boardEl.addEventListener("gesturechange", (e) => {
+	const w = gestureTarget(e);
+	if (!w) return;
+	e.preventDefault();
+	const g = e as unknown as { scale: number; clientY?: number };
+	zoomTimeline(w, gestureFactor(g.scale, gestureScale), g.clientY ?? w.getBoundingClientRect().top + w.clientHeight / 2);
+	gestureScale = g.scale;
+});
 /** 今の縮尺（px/時） */
 const hourPx = (w: HTMLElement): number => (w.querySelector<HTMLElement>(".tl")?.offsetHeight ?? 0) / 24;
 /** タイムラインの先頭の時刻（0:00 からの時間数）。初期は 6:00。表示日を変えたら 6:00 に戻す */
@@ -1103,7 +1157,7 @@ function timelineHtml(s: VaultState): string {
 		${nav}${pastNote}
 		<div class="tlcols"><span class="c1">カレンダー（予定）</span>${bars.length ? '<span class="c2">活動記録</span>' : ""}${agents.length ? '<span class="c3">エージェント稼働</span>' : ""}</div>
 		${plan.allDay.length ? `<div class="allday">${plan.allDay.map((a) => `<span>${esc(a)}</span>`).join("")}</div>` : ""}
-		<div class="tlwrap"><div class="tlw" data-hours="${VIEW_HOURS}" style="height:${hy(VIEW_HOURS)}">
+		<div class="tlwrap"><div class="tlw" data-hours="${VIEW_HOURS}">
 		<div class="tl${bars.length ? " has-act" : ""}${agents.length ? " has-ag" : ""}" data-start="${startH}" data-end="${endH}" data-today="${isToday ? 1 : 0}" style="height:${hy(endH - startH)}">
 			${hours.map((h) => `<div class="hr" style="top:${hy(h - startH)}"><span>${h}:00</span></div>`).join("")}
 			<div class="evs">
